@@ -1,0 +1,22 @@
+/* Colours and the page area. Shared by the app and the sandboxed document frames. */
+:root {
+  color-scheme: light dark;
+  --desk: light-dark(#e6e9ec, #14191e);
+  --ink: light-dark(#17212b, #e3e8ec);
+  --muted: light-dark(#5a6772, #97a4af);
+  --line: light-dark(#cfd5da, #2f3841);
+  --accent: light-dark(#0b6e63, #52d6be);
+  --find: #ffe27a;
+  --find-current: #ff9f43;
+}
+::highlight(find) { background-color: var(--find); color: transparent; }
+::highlight(find-current) { background-color: var(--find-current); color: transparent; }
+.flow ::highlight(find), .flow ::highlight(find-current) { color: #000; }
+
+.frame-body { margin: 0; height: 100vh; overflow: hidden; background: var(--desk); }
+#stage { height: 100%; }
+
+.scroller {
+  position: relative; flex: 1; min-width: 0; height: 100%; box-sizing: border-box;
+  overflow: auto; padding: 16px; background: var(--desk); outline: none;
+}

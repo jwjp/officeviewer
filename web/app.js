@@ -5,7 +5,8 @@ import { shortcutOf } from "./shortcuts.js";
 
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", pptx: "notePptx" };
+const FRAMED = ["docx", "odt", "epub", "pptx"];
+const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", odt: "noteOdt", epub: "noteEpub", pptx: "notePptx" };
 
 let view = null;
 let current = null;
@@ -63,7 +64,7 @@ async function openView(format, bytes) {
     onDrop: openFile,
     onPageError: ({ page }) => notify(t("pageFailed", { page: page + 1 })),
   };
-  if (format === "docx" || format === "pptx") {
+  if (FRAMED.includes(format)) {
     const { openFramed } = await import("./engines/framed.js");
     return openFramed(bytes, format, $("viewer"), hooks);
   }
@@ -115,7 +116,8 @@ function showDocument(outline) {
   $("fileName").title = current.name;
   document.title = `${current.name} - Officeview`;
   $("presentButton").hidden = current.format !== "pptx";
-  $("pagesButton").hidden = current.format === "docx";
+  $("pagesButton").hidden = ["docx", "odt", "epub"].includes(current.format);
+  labelPages();
   $("outlineButton").hidden = outline.length === 0;
   $("outline").replaceChildren(...outline.map((entry) => {
     const button = document.createElement("button");
@@ -126,6 +128,14 @@ function showDocument(outline) {
     return button;
   }));
   view.focus();
+}
+
+/** Books are counted in chapters. */
+function labelPages() {
+  const book = current?.format === "epub";
+  $("pageInput").title = t(book ? "part" : "page");
+  $("pageInput").setAttribute("aria-label", $("pageInput").title);
+  $("infoPagesLabel").textContent = t(book ? "infoParts" : "infoPages");
 }
 
 async function showWelcome() {
@@ -147,7 +157,7 @@ async function showWelcome() {
 
 function showProblem(error) {
   problem = error;
-  const known = error instanceof Problem;
+  const known = Boolean(error.key);
   $("problem").hidden = false;
   $("welcome").hidden = true;
   $("problemText").textContent = t(known ? error.key : "failed");
@@ -283,6 +293,7 @@ onClick("outlineButton", ({ currentTarget }) => {
 });
 onClick("languageButton", () => {
   switchLanguage();
+  labelPages();
   if (problem) showProblem(problem);
 });
 

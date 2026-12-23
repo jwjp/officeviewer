@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 - unreleased
+
+- Opens EPUB books, shown by chapter, and ODT documents.
+
 ## 0.1.0 - 2026-12-23
 
 - First version: PDF, HWP, HWPX, DOCX and PPTX on the web and in a Windows app.

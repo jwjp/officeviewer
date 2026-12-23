@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { makeDocx, makeHwp, makeLongDocx, makePdf, makePptx } from "./fixtures.mjs";
+import { makeDocx, makeEpub, makeHwp, makeLongDocx, makeOdt, makePdf, makePptx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -117,6 +117,82 @@ test("DOCX: a document without saved breaks is split into pages", async ({ page 
     "The end.",
   ]);
   await expect(page.locator("#pageCount")).toHaveText(`/ ${result.count}`);
+});
+
+test("ODT: numbers, tables, notes, footers and page breaks", async ({ page }) => {
+  await open(page, "sample.odt", await makeOdt());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  const frame = frameOf(page);
+  await expect(frame.locator("article > p").first()).toHaveText("1.첫 제목");
+  await expect(frame.locator("article > p", { hasText: /^가\)하나$/ })).toBeVisible();
+  await expect(frame.locator("article > p", { hasText: /^나\)둘$/ })).toBeVisible();
+  await expect(frame.locator('td[colspan="2"]')).toHaveText("합친 칸");
+  await expect(frame.locator("footer")).toHaveText(["Page 1 of 2", "Page 2 of 2"]);
+  await expect(frame.locator("article").last()).toContainText("각주 내용");
+  await expect(frame.locator(".missing")).toHaveCount(1);
+  // The text after a right tab ends at the tab stop, 10 cm into the line.
+  const end = await frame.locator("article > p", { hasText: "오른쪽" }).evaluate((line) => {
+    const range = new Range();
+    range.selectNodeContents(line);
+    return range.getBoundingClientRect().width / line.getBoundingClientRect().width * 17;
+  });
+  expect(end).toBeCloseTo(10, 0);
+
+  await page.click("#outlineButton");
+  await expect(page.locator("#outline button")).toHaveText(["1.첫 제목"]);
+  await page.fill("#findInput", "나누어진 한글 문장");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
+  await frame.getByText("example link").click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/odt");
+});
+
+test("ODT: long text is split into pages and protected files are explained", async ({ page }) => {
+  await open(page, "long.odt", await makeOdt({ text: 150 }));
+  await expect(page.locator("#pageCount")).toHaveText(/\/ [4-6]$/);
+  const text = await frameOf(page).locator(".flow-body").evaluate((body) => body.textContent.match(/Paragraph \d+\./g));
+  expect(text).toEqual(Array.from({ length: 150 }, (_, index) => `Paragraph ${index + 1}.`));
+  await page.setInputFiles("#fileInput", { name: "secret.odt", mimeType: "", buffer: await makeOdt({ encrypted: true }) });
+  await expect(page.locator("#problemText")).toContainText("암호가 걸린");
+});
+
+test("EPUB: chapters keep their own styles and links stay inside the book", async ({ page }) => {
+  await open(page, "book.epub", await makeEpub());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  await expect(page.locator("#pageInput")).toHaveAttribute("title", "현재 장");
+  const frame = frameOf(page);
+  const style = (selector, name) => frame.locator(selector).first().evaluate((element, key) => getComputedStyle(element)[key], name);
+  expect(await style("section:nth-child(1) p", "color")).toBe("rgb(255, 0, 0)");
+  expect(await style("section:nth-child(2) p", "color")).toBe("rgb(0, 0, 255)");
+  expect(await style("section:nth-child(2) p", "fontSize")).toBe("17px");
+  expect(await style("section:nth-child(2) h2", "fontSize")).toBe("40px");
+  expect(await frame.locator("img").first().evaluate((image) => image.naturalWidth)).toBe(20);
+  await expect(frame.locator("section :is(script, meta, link, [onclick])")).toHaveCount(0);
+
+  const inView = () => frame.locator("h2").evaluate((element) => {
+    const { top } = element.getBoundingClientRect();
+    return top >= 0 && top < innerHeight;
+  });
+  expect(await inView()).toBe(false);
+  await frame.getByText("다음 장으로").click();
+  await expect.poll(inView).toBe(true);
+  await expect(page.locator("#pageInput")).toHaveValue("2");
+  await page.click("#outlineButton");
+  await expect(page.locator("#outline button")).toHaveText(["첫 장", "둘째 장", "작은 제목"]);
+  await page.locator("#outline button").first().click();
+  await expect.poll(inView).toBe(false);
+  await page.locator("#outline button").last().click();
+  await expect.poll(inView).toBe(true);
+  await page.fill("#findInput", "한글 문장");
+  await expect(page.locator("#findCount")).toHaveText(/\/2$/);
+
+  await expect(page.locator("#linkDialog")).toBeHidden();
+  await frame.getByText("example link").click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/epub");
+});
+
+test("EPUB: copy-protected books are explained", async ({ page }) => {
+  await open(page, "book.epub", await makeEpub({ encrypted: true }));
+  await expect(page.locator("#problemText")).toContainText("DRM");
 });
 
 test("the document frame cannot reach the app or the network", async ({ page }) => {

@@ -1,26 +1,5 @@
-/* Page area. Shared by the app and the sandboxed document frames. */
-:root {
-  color-scheme: light dark;
-  --desk: light-dark(#e6e9ec, #14191e);
-  --ink: light-dark(#17212b, #e3e8ec);
-  --muted: light-dark(#5a6772, #97a4af);
-  --line: light-dark(#cfd5da, #2f3841);
-  --accent: light-dark(#0b6e63, #52d6be);
-  --find: #ffe27a;
-  --find-current: #ff9f43;
-}
-::highlight(find) { background-color: var(--find); color: transparent; }
-::highlight(find-current) { background-color: var(--find-current); color: transparent; }
-.flow ::highlight(find), .flow ::highlight(find-current) { color: #000; }
-
-.frame-body { margin: 0; height: 100vh; overflow: hidden; background: var(--desk); }
-#stage { height: 100%; }
-
+/* Drawn pages: PDF, HWP and PPTX. */
 .paged { display: flex; height: 100%; min-height: 0; }
-.scroller {
-  position: relative; flex: 1; min-width: 0; height: 100%; box-sizing: border-box;
-  overflow: auto; padding: 16px; background: var(--desk); outline: none;
-}
 .page {
   position: relative; margin: 0 auto 16px; overflow: hidden; background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 28%); color-scheme: light;
@@ -70,12 +49,6 @@
 .thumb[aria-current] .thumb-page { box-shadow: 0 0 0 3px var(--accent); }
 .thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.flow-body { width: max-content; min-width: 100%; }
-.flow-body section.docx { position: relative; margin: 0 auto 16px; background: #fff; color: #000; color-scheme: light; box-shadow: 0 1px 3px rgb(0 0 0 / 28%); }
-
-.flow-body p.continued { margin-top: 0 !important; text-indent: 0 !important; counter-increment: none !important; counter-set: none !important; }
-.flow-body p.continued::before { content: none !important; }
-
 .presenting .scroller { padding: 0; overflow: hidden; display: grid; place-items: center; background: #000; }
 .presenting .page { display: none; margin: 0; box-shadow: none; }
 .presenting .page.shown { display: block; }
@@ -88,7 +61,4 @@
   .print-root { display: block; }
   .print-page { position: relative; overflow: hidden; break-after: page; break-inside: avoid; }
   .print-page:last-child { break-after: auto; }
-  #stage, .scroller.flow { height: auto; overflow: visible; padding: 0; background: #fff; }
-  .flow-body section.docx { margin: 0; box-shadow: none; break-after: page; }
-  .flow-body section.docx:last-child { break-after: auto; }
 }

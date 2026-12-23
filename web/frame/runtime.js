@@ -1,6 +1,8 @@
-// Shared by both document frames. `open(bytes, root, hooks)` returns
+// Shared by the document frames. `open(bytes, root, hooks)` returns
 // { view, outline }.
 import { shortcutOf } from "../shortcuts.js";
+
+const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
 
 export function runFrame(open) {
   const send = (event, value) => parent.postMessage({ event, value }, "*");
@@ -23,7 +25,7 @@ export function runFrame(open) {
         view = result.view;
         send("opened", { outline: result.outline ?? [] });
       } catch (error) {
-        send("failed", { message: String(error?.message ?? error) });
+        send("failed", { message: String(error?.message ?? error), problem: error?.problem });
       }
     },
     async print() {
@@ -52,7 +54,7 @@ export function runFrame(open) {
     event.preventDefault();
     const href = link.getAttribute("href") ?? link.getAttributeNS("http://www.w3.org/1999/xlink", "href") ?? "";
     if (event.type === "auxclick" && event.button !== 1) return;
-    if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+    if (href.startsWith("#")) view?.goTo({ anchor: decode(href.slice(1)) });
     else hooks.onLink({ url: href });
   };
   document.addEventListener("click", onLinkClick, true);

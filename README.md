@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX) and PowerPoint (PPTX) documents. The web version and the Windows app share the same screen. Files are read on your device and never sent anywhere.
+An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), OpenDocument (ODT), PowerPoint (PPTX) and EPUB documents. The web version and the Windows app share the same screen. Files are read on your device and never sent anywhere.
 
 [Open the web version](https://jwjp.github.io/officeviewer/)
 
@@ -13,9 +13,11 @@ An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX) and
 | PDF | `.pdf` | Protected files work. Form entry and scripts inside documents are off |
 | Hangul | `.hwp` `.hwpx` | HWP 3.0, 5.0 and HWPX, including protected files. Without the document's fonts, similar ones are used, so line breaks and page count can differ |
 | Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, or are worked out by the app when there are none. Positions and page count can differ from Word |
+| OpenDocument | `.odt` `.ott` | Pages are worked out by the app and footnotes are gathered at the end. Charts and complex shapes may not be shown |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | Animations and transitions are not played |
+| E-book | `.epub` | Shown by chapter instead of by page. Scripts inside the book are turned off |
 
-The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files, ODT, RTF, EPUB, and password-protected Word or PowerPoint files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
+The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files, RTF, ODP, copy-protected (DRM) books, and password-protected Word, PowerPoint or ODT files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
 
 When the exact layout matters, such as for a formal submission, check the document in the program that made it.
 
