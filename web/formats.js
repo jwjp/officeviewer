@@ -1,0 +1,102 @@
+// Decides what a file is from its bytes. The extension is never trusted.
+
+export const MAX_FILE_BYTES = 200 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 20000;
+const MAX_ZIP_UNPACKED = 1024 * 1024 * 1024;
+
+const startsWith = (bytes, text, at = 0) =>
+  [...text].every((char, index) => bytes[at + index] === char.charCodeAt(0));
+
+function hasPdfHeader(bytes) {
+  // Readers accept a header that starts anywhere in the first 1024 bytes.
+  const end = Math.min(bytes.length - 4, 1024);
+  for (let at = 0; at < end; at += 1) if (startsWith(bytes, "%PDF-", at)) return true;
+  return false;
+}
+
+/** Names and declared sizes from the ZIP central directory, or null. */
+export function readZipEntries(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const lowest = Math.max(0, bytes.length - 22 - 65535);
+  let end = bytes.length - 22;
+  while (end >= lowest && view.getUint32(end, true) !== 0x06054b50) end -= 1;
+  if (end < lowest || end < 0) return null;
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const entries = [];
+  const decoder = new TextDecoder();
+  for (let index = 0; index < count; index += 1) {
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) return null;
+    const nameLength = view.getUint16(at + 28, true);
+    entries.push({
+      name: decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength)),
+      size: view.getUint32(at + 24, true),
+    });
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return entries;
+}
+
+/** Stream names from the directory of an OLE compound file. */
+export function readOleNames(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 512) return [];
+  const sectorSize = 1 << view.getUint16(30, true);
+  if (sectorSize !== 512 && sectorSize !== 4096) return [];
+  const offsetOf = (sector) => (sector + 1) * sectorSize;
+  const nextSector = (sector) => {
+    const perSector = sectorSize / 4;
+    const block = Math.floor(sector / perSector);
+    if (block >= 109) return -1;
+    const at = offsetOf(view.getUint32(76 + block * 4, true)) + (sector % perSector) * 4;
+    return at + 4 <= bytes.length ? view.getUint32(at, true) : -1;
+  };
+  const names = [];
+  let sector = view.getUint32(48, true);
+  for (let guard = 0; guard < 256 && sector >= 0 && sector < 0xfffffffa; guard += 1) {
+    const start = offsetOf(sector);
+    if (start + sectorSize > bytes.length) break;
+    for (let at = start; at < start + sectorSize; at += 128) {
+      const length = view.getUint16(at + 64, true);
+      if (length < 2 || length > 64) continue;
+      let name = "";
+      for (let index = 0; index < length - 2; index += 2) {
+        name += String.fromCharCode(view.getUint16(at + index, true));
+      }
+      names.push(name);
+    }
+    sector = nextSector(sector);
+  }
+  return names;
+}
+
+/** Returns { format } for a supported document, otherwise { problem }. */
+export function detectFormat(bytes) {
+  if (hasPdfHeader(bytes)) return { format: "pdf" };
+  if (startsWith(bytes, "HWP Document File")) return { format: "hwp" };
+
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) {
+    const names = new Set(readOleNames(bytes));
+    if (names.has("FileHeader") && names.has("DocInfo")) return { format: "hwp" };
+    if (names.has("EncryptedPackage")) return { problem: "encryptedOffice" };
+    if (names.has("WordDocument")) return { problem: "legacyDoc" };
+    if (names.has("PowerPoint Document")) return { problem: "legacyPpt" };
+    if (names.has("Workbook") || names.has("Book")) return { problem: "spreadsheet" };
+    return { problem: "unknown" };
+  }
+
+  if (startsWith(bytes, "PK")) {
+    const entries = readZipEntries(bytes);
+    if (!entries) return { problem: "damaged" };
+    const unpacked = entries.reduce((sum, entry) => sum + entry.size, 0);
+    if (entries.length > MAX_ZIP_ENTRIES || unpacked > MAX_ZIP_UNPACKED) {
+      return { problem: "tooLargeUnpacked" };
+    }
+    const has = (test) => entries.some((entry) => test(entry.name));
+    if (has((name) => /^Contents\/(section\d+|header)\.xml$/i.test(name))) return { format: "hwpx" };
+    if (has((name) => /^word\/document\d*\.xml$/i.test(name))) return { format: "docx" };
+    if (has((name) => /^ppt\/presentation\.xml$/i.test(name))) return { format: "pptx" };
+    if (has((name) => /^xl\/workbook\./i.test(name))) return { problem: "spreadsheet" };
+  }
+  return { problem: "unknown" };
+}

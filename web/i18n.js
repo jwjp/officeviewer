@@ -1,0 +1,91 @@
+const texts = {
+  ko: {
+    open: "열기", openTitle: "문서 열기 (Ctrl+O)", pages: "쪽", pagesTitle: "쪽 미리보기", outline: "목차",
+    page: "현재 쪽", zoomOut: "축소", zoomIn: "확대", zoom: "배율", fitWidth: "너비 맞춤", fitPage: "쪽 맞춤",
+    find: "찾기", findPrevious: "이전 결과", findNext: "다음 결과", findNone: "없음",
+    print: "인쇄", present: "발표", info: "문서 정보", language: "English",
+    heading: "문서를 여기에 놓으세요", subheading: "파일은 이 기기에서만 읽고 어디에도 보내지 않습니다.",
+    choose: "문서 선택", recent: "최근 문서", clear: "목록 지우기",
+    formats: "PDF · HWP · HWPX · DOCX · PPTX",
+    loading: "문서를 여는 중", loadingHwp: "한글 문서를 여는 중. 처음에는 엔진을 불러오느라 조금 더 걸립니다.",
+    printing: "인쇄 준비 중", cancel: "취소", ok: "확인", close: "닫기",
+    passwordTitle: "암호가 걸린 문서입니다", passwordLabel: "암호", passwordWrong: "암호가 맞지 않습니다.",
+    linkTitle: "이 링크를 열까요?", linkOpen: "브라우저에서 열기", linkBlocked: "웹과 이메일 링크만 열 수 있습니다.",
+    errorTitle: "문서를 열 수 없습니다", details: "자세한 내용", printFailed: "인쇄를 준비하지 못했습니다.",
+    pageFailed: "{page}쪽을 표시하지 못했습니다.",
+    infoFormat: "형식", infoSize: "크기", infoPages: "쪽수",
+    noteDocx: "Word가 저장한 쪽 나눔 표시를 따르며, 쪽 위치와 쪽수가 Word와 다를 수 있습니다.",
+    noteHwp: "문서에 쓰인 글꼴이 이 기기에 없으면 비슷한 글꼴로 표시되어 줄바꿈과 쪽수가 한글과 다를 수 있습니다.",
+    notePptx: "애니메이션과 전환 효과는 재생하지 않습니다. 외부에 연결된 그림과 영상은 불러오지 않습니다.",
+    notePdf: "양식 입력과 문서에 포함된 스크립트는 실행하지 않습니다.",
+    tooLarge: "파일이 너무 큽니다. 200MB까지 열 수 있습니다.",
+    tooLargeUnpacked: "압축을 풀면 너무 커지는 파일이라 열지 않았습니다.",
+    encryptedOffice: "암호가 걸린 Word·PowerPoint 문서는 아직 지원하지 않습니다. 원래 앱에서 암호를 해제한 뒤 열어 주세요.",
+    legacyDoc: "구형 .doc 문서는 지원하지 않습니다. Word에서 .docx나 PDF로 저장한 뒤 열어 주세요.",
+    legacyPpt: "구형 .ppt 문서는 지원하지 않습니다. PowerPoint에서 .pptx나 PDF로 저장한 뒤 열어 주세요.",
+    spreadsheet: "스프레드시트는 Sheetview에서 열 수 있습니다.",
+    damaged: "파일이 손상되었거나 끝까지 받아지지 않았습니다.",
+    unknown: "지원하는 문서가 아닙니다. PDF, HWP, HWPX, DOCX, PPTX를 열 수 있습니다.",
+    failed: "문서를 읽는 중 문제가 생겼습니다. 파일이 손상되었거나 아직 지원하지 않는 내용이 있을 수 있습니다.",
+  },
+  en: {
+    open: "Open", openTitle: "Open a document (Ctrl+O)", pages: "Pages", pagesTitle: "Page previews", outline: "Contents",
+    page: "Current page", zoomOut: "Zoom out", zoomIn: "Zoom in", zoom: "Zoom", fitWidth: "Fit width", fitPage: "Fit page",
+    find: "Find", findPrevious: "Previous match", findNext: "Next match", findNone: "None",
+    print: "Print", present: "Present", info: "Document info", language: "한국어",
+    heading: "Drop a document here", subheading: "Files are read on this device and never sent anywhere.",
+    choose: "Choose a document", recent: "Recent documents", clear: "Clear list",
+    formats: "PDF · HWP · HWPX · DOCX · PPTX",
+    loading: "Opening the document", loadingHwp: "Opening the HWP document. The first one takes longer while the engine loads.",
+    printing: "Preparing to print", cancel: "Cancel", ok: "OK", close: "Close",
+    passwordTitle: "This document is protected", passwordLabel: "Password", passwordWrong: "That password is not correct.",
+    linkTitle: "Open this link?", linkOpen: "Open in browser", linkBlocked: "Only web and email links can be opened.",
+    errorTitle: "The document could not be opened", details: "Details", printFailed: "Printing could not be prepared.",
+    pageFailed: "Page {page} could not be shown.",
+    infoFormat: "Format", infoSize: "Size", infoPages: "Pages",
+    noteDocx: "Pages follow the breaks Word saved in the file, so positions and page count can differ from Word.",
+    noteHwp: "If this device lacks the document's fonts, similar ones are used, and line breaks and page count can differ from Hancom Office.",
+    notePptx: "Animations and transitions are not played. Pictures and videos linked from outside the file are not loaded.",
+    notePdf: "Form entry and scripts inside the document are turned off.",
+    tooLarge: "The file is too large. The limit is 200 MB.",
+    tooLargeUnpacked: "This file was not opened because it would unpack to an unreasonable size.",
+    encryptedOffice: "Password-protected Word and PowerPoint files are not supported yet. Remove the password in the original app first.",
+    legacyDoc: "The older .doc format is not supported. Save it as .docx or PDF in Word first.",
+    legacyPpt: "The older .ppt format is not supported. Save it as .pptx or PDF in PowerPoint first.",
+    spreadsheet: "Spreadsheets can be opened in Sheetview.",
+    damaged: "The file is damaged or was not downloaded completely.",
+    unknown: "This is not a supported document. PDF, HWP, HWPX, DOCX and PPTX can be opened.",
+    failed: "Something went wrong while reading the document. It may be damaged or use features that are not supported yet.",
+  },
+};
+
+export const languages = Object.keys(texts);
+export const textsOf = (language) => texts[language];
+
+const KEY = "officeview.language";
+let language = "ko";
+try {
+  if (localStorage.getItem(KEY) in texts) language = localStorage.getItem(KEY);
+} catch { /* Storage can be turned off. */ }
+
+export const t = (key, values = {}) =>
+  texts[language][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
+export function applyLanguage(root = document) {
+  document.documentElement.lang = language;
+  for (const element of root.querySelectorAll("[data-t]")) element.textContent = t(element.dataset.t);
+  for (const element of root.querySelectorAll("[data-t-title]")) {
+    element.title = t(element.dataset.tTitle);
+    element.setAttribute("aria-label", element.title);
+  }
+  for (const element of root.querySelectorAll("[data-t-placeholder]")) {
+    element.placeholder = t(element.dataset.tPlaceholder);
+    element.setAttribute("aria-label", element.placeholder);
+  }
+}
+
+export function switchLanguage() {
+  language = language === "ko" ? "en" : "ko";
+  try { localStorage.setItem(KEY, language); } catch { /* Not kept. */ }
+  applyLanguage();
+}

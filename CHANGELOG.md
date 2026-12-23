@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.1.0 - unreleased
+
+- First version: PDF, HWP, HWPX, DOCX and PPTX on the web and in a Windows app.
+- Page navigation, zoom, search, text selection, page previews, contents and printing.
+- Password-protected PDF and HWP documents.
+- Full-screen presentation for PPTX.

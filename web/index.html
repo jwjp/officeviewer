@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self'; frame-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="description" content="PDF, HWP, HWPX, DOCX, PPTX 문서를 기기 안에서 여는 오픈소스 뷰어" />
+    <title>Officeview</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="stylesheet" href="./viewer.css" />
+    <link rel="stylesheet" href="./app.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <button type="button" id="openButton" class="primary" data-t="open" data-t-title="openTitle"></button>
+      <span id="fileName" class="file-name"></span>
+      <div id="tools" class="tools" hidden>
+        <div class="group">
+          <button type="button" id="pagesButton" aria-pressed="false" data-t="pages" data-t-title="pagesTitle"></button>
+          <button type="button" id="outlineButton" aria-pressed="false" data-t="outline" hidden></button>
+        </div>
+        <div class="group">
+          <input id="pageInput" class="page-input" inputmode="numeric" autocomplete="off" data-t-title="page" />
+          <span id="pageCount" class="muted"></span>
+        </div>
+        <div class="group">
+          <button type="button" id="zoomOutButton" class="square" data-t-title="zoomOut">−</button>
+          <select id="zoomSelect" data-t-title="zoom">
+            <option id="zoomNow" value="now" hidden></option>
+            <option value="width" data-t="fitWidth"></option>
+            <option value="page" data-t="fitPage"></option>
+            <option value="0.5">50%</option>
+            <option value="0.75">75%</option>
+            <option value="1">100%</option>
+            <option value="1.25">125%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
+            <option value="4">400%</option>
+          </select>
+          <button type="button" id="zoomInButton" class="square" data-t-title="zoomIn">+</button>
+        </div>
+        <form id="findForm" class="group" role="search">
+          <input id="findInput" type="search" autocomplete="off" spellcheck="false" data-t-placeholder="find" />
+          <output id="findCount" class="muted find-count"></output>
+          <button type="button" id="findPreviousButton" class="square" data-t-title="findPrevious">↑</button>
+          <button type="button" id="findNextButton" class="square" data-t-title="findNext">↓</button>
+        </form>
+        <div class="group">
+          <button type="button" id="presentButton" data-t="present" hidden></button>
+          <button type="button" id="printButton" data-t="print"></button>
+          <button type="button" id="infoButton" class="square" data-t-title="info">i</button>
+        </div>
+      </div>
+      <button type="button" id="languageButton" class="language" data-t="language"></button>
+    </header>
+
+    <main class="work">
+      <nav id="outline" class="outline" hidden></nav>
+      <div id="viewer" class="viewer" hidden></div>
+      <section id="welcome" class="welcome">
+        <div class="drop">
+          <h1 data-t="heading"></h1>
+          <p class="formats" data-t="formats"></p>
+          <button type="button" id="chooseButton" class="primary large" data-t="choose"></button>
+          <p class="muted" data-t="subheading"></p>
+        </div>
+        <div id="recent" class="recent" hidden>
+          <div class="recent-head"><h2 data-t="recent"></h2><button type="button" id="clearRecentButton" data-t="clear"></button></div>
+          <ul id="recentList"></ul>
+        </div>
+      </section>
+      <section id="problem" class="problem" role="alert" hidden>
+        <h1 data-t="errorTitle"></h1>
+        <p id="problemText"></p>
+        <details id="problemDetails"><summary data-t="details"></summary><pre id="problemRaw"></pre></details>
+      </section>
+      <div id="busy" class="busy" role="status" hidden><span class="spinner"></span><span id="busyText"></span></div>
+    </main>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <input id="fileInput" type="file" accept=".pdf,.hwp,.hwpx,.docx,.docm,.dotx,.pptx,.pptm,.ppsx,.potx" hidden />
+
+    <dialog id="passwordDialog">
+      <form method="dialog">
+        <h2 data-t="passwordTitle"></h2>
+        <label><span data-t="passwordLabel"></span><input id="passwordInput" type="password" autocomplete="off" /></label>
+        <p id="passwordWrong" class="wrong" data-t="passwordWrong" hidden></p>
+        <div class="actions"><button type="button" id="passwordCancel" data-t="cancel"></button><button value="ok" class="primary" data-t="ok"></button></div>
+      </form>
+    </dialog>
+    <dialog id="linkDialog">
+      <form method="dialog">
+        <h2 data-t="linkTitle"></h2>
+        <p id="linkUrl" class="url"></p>
+        <div class="actions"><button value="cancel" data-t="cancel"></button><button type="button" id="linkOpen" class="primary" data-t="linkOpen"></button></div>
+      </form>
+    </dialog>
+    <dialog id="infoDialog">
+      <form method="dialog">
+        <h2 id="infoName"></h2>
+        <dl>
+          <dt data-t="infoFormat"></dt><dd id="infoFormat"></dd>
+          <dt data-t="infoSize"></dt><dd id="infoSize"></dd>
+          <dt data-t="infoPages"></dt><dd id="infoPages"></dd>
+        </dl>
+        <p id="infoNote" class="muted"></p>
+        <div class="actions"><button class="primary" data-t="close"></button></div>
+      </form>
+    </dialog>
+  </body>
+</html>

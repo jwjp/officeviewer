@@ -1,0 +1,27 @@
+{
+  "name": "officeview",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Offline, read-only viewer for PDF, HWP, HWPX, DOCX and PPTX",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/build-vendor.mjs",
+    "serve": "node test/serve-web.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "playwright test",
+    "tauri": "tauri",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
+    "@playwright/test": "1.66.1",
+    "@rhwp/core": "0.9.3",
+    "@tauri-apps/cli": "2.13.1",
+    "docx-preview": "0.4.1",
+    "esbuild": "0.28.2",
+    "jszip": "3.10.2",
+    "pdfjs-dist": "6.5.438"
+  }
+}

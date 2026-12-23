@@ -1,0 +1,80 @@
+# Officeview
+
+**English** | [한국어](README.ko.md)
+
+An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX) and PowerPoint (PPTX) documents. The web version and the Windows app share the same screen. Files are read on your device and never sent anywhere.
+
+[Open the web version](https://jwjp.github.io/officeviewer/)
+
+## Formats
+
+| Format | Extensions | Good to know |
+| --- | --- | --- |
+| PDF | `.pdf` | Protected files work. Form entry and scripts inside documents are off |
+| Hangul | `.hwp` `.hwpx` | HWP 3.0, 5.0 and HWPX, including protected files. Without the document's fonts, similar ones are used, so line breaks and page count can differ |
+| Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, so positions and page count can differ from Word |
+| PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | Animations and transitions are not played |
+
+The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files and password-protected Word or PowerPoint files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
+
+When the exact layout matters, such as for a formal submission, check the document in the program that made it.
+
+## Features
+
+- Page navigation, fit to width or page, zoom from 10% to 500%
+- Search across the document, ignoring case and spacing
+- Text selection and copying
+- Page previews (PDF, Hangul, PowerPoint) and a table of contents when the document has one
+- Printing, and full-screen presentation for PowerPoint
+- Korean and English, and a dark screen that follows the system
+- Windows app: "Open with" registration and recent documents
+
+Shortcuts: `Ctrl+O` open, `Ctrl+F` find, `F3` and `Shift+F3` next and previous match, `Ctrl+P` print, `Ctrl` with `+`, `-` or `0` for zoom.
+
+## Windows app
+
+There is no official release yet. To build it, install Node.js and the [Tauri prerequisites](https://tauri.app/start/prerequisites/), then run:
+
+```sh
+npm ci --ignore-scripts
+npm run desktop:build
+```
+
+The installer appears in `src-tauri/target/release/bundle/nsis/`. It is not code-signed, so SmartScreen may warn, and it does not update itself. Installing it does not change your default apps.
+
+## How documents are kept contained
+
+- The type is decided from the content, not the extension.
+- HWP files are read in a separate worker and shown as images, where scripts and network access are off.
+- Word and PowerPoint files are shown in a sandboxed frame with no access to the app, its storage or the network. Pictures and videos linked from outside the file are not loaded.
+- Only web and email links work, and the address is shown before anything opens.
+- In the Windows app, the page can read only files you chose and recent documents.
+
+Please report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in a public issue.
+
+## Development
+
+```sh
+npm ci --ignore-scripts
+npm run vendor        # builds web/vendor from the npm packages
+npm run serve         # http://127.0.0.1:4174
+npm test
+npx playwright install chromium
+npm run test:browser
+```
+
+`web/vendor` is not committed. Run `npm run vendor` again after changing a renderer or `web/frame/`. Set `PLAYWRIGHT_CHANNEL=msedge` to test with an installed Edge. The structure is described in [docs/architecture.md](docs/architecture.md).
+
+If you attach a document to an issue, remove personal information first.
+
+## License
+
+Officeview is [MIT](LICENSE) licensed. Rendering is possible thanks to:
+
+- [PDF.js](https://github.com/mozilla/pdf.js) (Apache-2.0)
+- [rhwp](https://github.com/edwardkim/rhwp) (MIT)
+- [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (Apache-2.0)
+- [pptx-renderer](https://github.com/aiden0z/pptx-renderer) (Apache-2.0)
+- [JSZip](https://github.com/Stuk/jszip) (MIT)
+
+Their license texts are included in the built `web/vendor`. Officeview is not affiliated with Hancom, Microsoft or Adobe.

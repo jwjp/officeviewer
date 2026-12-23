@@ -1,0 +1,163 @@
+import { expect, test } from "@playwright/test";
+import { makeDocx, makeHwp, makePdf, makePptx } from "./fixtures.mjs";
+
+const frameOf = (page) => page.frameLocator(".document-frame");
+const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
+
+/** Opens a document and fails the test on page errors or outside requests. */
+async function open(page, name, buffer) {
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(error.message));
+  page.on("request", (request) => {
+    if (!/^(http:\/\/127\.0\.0\.1:|blob:|data:)/.test(request.url())) page.problems.push(request.url());
+  });
+  await page.goto("/");
+  await page.setInputFiles("#fileInput", { name, mimeType: "application/octet-stream", buffer });
+}
+
+test.afterEach(({ page }) => expect(page.problems ?? []).toEqual([]));
+
+test("PDF: pages, zoom, text search and links", async ({ page }) => {
+  await open(page, "sample.pdf", makePdf(["Alpha one", "Beta two", "Alpha three"]));
+  await expect(page.locator("#pageCount")).toHaveText("/ 3");
+  await expect(page.locator(".page canvas").first()).toBeVisible();
+
+  await page.fill("#findInput", "alpha");
+  await expect(page.locator("#findCount")).toHaveText("1/2");
+  await page.press("#findInput", "Enter");
+  await expect(page.locator("#findCount")).toHaveText("2/2");
+  await expect(page.locator("#pageInput")).toHaveValue("3");
+  expect(await highlights(page)).toBeGreaterThan(0);
+
+  await page.selectOption("#zoomSelect", "0.5");
+  await expect.poll(() => page.locator(".page").first().evaluate((element) => Math.round(element.offsetWidth))).toBe(408);
+  await page.fill("#pageInput", "1");
+  await page.press("#pageInput", "Enter");
+  await page.locator(".page-link").first().click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/page1");
+});
+
+test("PDF: thumbnails move to a page", async ({ page }) => {
+  await open(page, "sample.pdf", makePdf(["One", "Two", "Three"]));
+  await page.click("#pagesButton");
+  await expect(page.locator(".thumb canvas")).toHaveCount(3);
+  await page.locator(".thumb").nth(2).click();
+  await expect(page.locator("#pageInput")).toHaveValue("3");
+});
+
+for (const format of ["hwp", "hwpx"]) {
+  test(`${format.toUpperCase()}: page image, selectable text and search`, async ({ page }) => {
+    await open(page, `문서.${format}`, await makeHwp("안녕하세요 한글 문서입니다", { format }));
+    await expect(page.locator("#pageCount")).toHaveText("/ 1");
+    await expect.poll(() => page.locator(".page img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+    await expect(page.locator(".hwp-text")).toContainText("한글 문서");
+    await page.fill("#findInput", "한글문서");
+    await expect(page.locator("#findCount")).toHaveText("1/1");
+    expect(await highlights(page)).toBe(1);
+  });
+}
+
+test("HWP: a protected document asks again after a wrong password", async ({ page }) => {
+  await open(page, "secret.hwp", await makeHwp("비밀 문서", { password: "open-sesame" }));
+  await expect(page.locator("#passwordDialog")).toBeVisible();
+  await page.fill("#passwordInput", "wrong");
+  await page.press("#passwordInput", "Enter");
+  await expect(page.locator("#passwordWrong")).toBeVisible();
+  await page.fill("#passwordInput", "open-sesame");
+  await page.press("#passwordInput", "Enter");
+  await expect(page.locator(".hwp-text")).toContainText("비밀 문서");
+});
+
+test("HWP: cancelling the password returns to the start", async ({ page }) => {
+  await open(page, "secret.hwp", await makeHwp("비밀", { password: "1234" }));
+  await page.click("#passwordCancel");
+  await expect(page.locator("#welcome")).toBeVisible();
+  await expect(page.locator("#problem")).toBeHidden();
+});
+
+test("DOCX: pages, contents, search and links stay in the sandbox", async ({ page }) => {
+  await open(page, "sample.docx", await makeDocx());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  await expect(page.locator(".document-frame")).toHaveAttribute("sandbox", "allow-scripts allow-modals");
+  await expect(frameOf(page).locator("section.docx")).toHaveCount(2);
+  await expect(frameOf(page).locator("iframe")).toHaveCount(0);
+
+  await page.click("#outlineButton");
+  await expect(page.locator("#outline button")).toHaveText(["첫 번째 제목"]);
+  await page.fill("#findInput", "한글 문장");
+  await expect(page.locator("#findCount")).toHaveText("1/2");
+  await page.press("#findInput", "Enter");
+  await expect(page.locator("#pageInput")).toHaveValue("2");
+
+  // The script in the embedded HTML would have opened this dialog by now.
+  await expect(page.locator("#linkDialog")).toBeHidden();
+  await frameOf(page).getByText("example link").click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/docx");
+});
+
+test("the document frame cannot reach the app or the network", async ({ page }) => {
+  await open(page, "sample.docx", await makeDocx());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  const frame = page.frames().find((item) => item.url().endsWith("/frame/docx.html"));
+  expect(await frame.evaluate(async () => {
+    const blocked = async (action) => { try { await action(); return false; } catch { return true; } };
+    return {
+      origin: self.origin,
+      parent: await blocked(() => parent.document.title),
+      storage: await blocked(() => localStorage.length),
+      network: await blocked(() => fetch("/index.html")),
+    };
+  })).toEqual({ origin: "null", parent: true, storage: true, network: true });
+});
+
+test("PPTX: slides, search, previews and presentation", async ({ page }) => {
+  await open(page, "sample.pptx", await makePptx(["Opening 발표", "Middle", "Closing 발표"]));
+  await expect(page.locator("#pageCount")).toHaveText("/ 3");
+  const frame = frameOf(page);
+  await expect(frame.locator(".page").first()).toContainText("Opening 발표");
+
+  await page.fill("#findInput", "발표");
+  await expect(page.locator("#findCount")).toHaveText("1/2");
+  await expect(frame.locator(".match-box.current")).toBeVisible();
+  await page.press("#findInput", "Enter");
+  await expect(page.locator("#pageInput")).toHaveValue("3");
+
+  await page.click("#pagesButton");
+  await expect(frame.locator(".thumb")).toHaveCount(3);
+  await frame.locator(".thumb").first().click();
+  await expect(page.locator("#pageInput")).toHaveValue("1");
+
+  await page.click("#presentButton");
+  await expect(frame.locator(".page.shown")).toContainText("Opening");
+  await expect(frame.locator(".page.shown .match-box")).toBeHidden();
+  await frame.locator(".scroller").press("ArrowRight");
+  await expect(frame.locator(".page.shown")).toContainText("Middle");
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(frame.locator(".page.shown")).toHaveCount(0);
+  await expect(page.locator("#pageInput")).toHaveValue("2");
+});
+
+test("printing draws every page and cleans up", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.print = () => {
+      window.printed = document.querySelectorAll(".print-page canvas").length;
+      window.dispatchEvent(new Event("afterprint"));
+    };
+  });
+  await open(page, "sample.pdf", makePdf(["One", "Two", "Three"]));
+  await page.click("#printButton");
+  await expect.poll(() => page.evaluate(() => window.printed)).toBe(3);
+  await expect(page.locator(".print-root")).toHaveCount(0);
+});
+
+test("unsupported and broken files explain themselves", async ({ page }) => {
+  await open(page, "notes.pdf", Buffer.from("plain text"));
+  await expect(page.locator("#problemText")).toContainText("지원하는 문서가 아닙니다");
+  await page.click("#languageButton");
+  await expect(page.locator("#problemText")).toContainText("not a supported document");
+  await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "", buffer: Buffer.from("HWP Document File V3.00 \x1a broken") });
+  await expect(page.locator("#problemDetails")).toBeVisible();
+  await page.setInputFiles("#fileInput", { name: "b.pdf", mimeType: "", buffer: makePdf(["Works"]) });
+  await expect(page.locator("#pageCount")).toHaveText("/ 1");
+  await expect(page.locator("#problem")).toBeHidden();
+});
