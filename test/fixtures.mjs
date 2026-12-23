@@ -140,4 +140,58 @@ export async function makeHwp(text, { format = "hwp", password } = {}) {
   }
 }
 
+/** `text` paragraphs, then a numbered heading, list, table, note, tab and page break. */
+export function makeOdt({ text = 0, encrypted = false } = {}) {
+  const names = { office: "office", style: "style", text: "text", table: "table", draw: "drawing", fo: "xsl-fo-compatible", svg: "svg-compatible" };
+  const ns = `${Object.entries(names).map(([key, name]) => `xmlns:${key}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:xlink="http://www.w3.org/1999/xlink"`;
+  const level = (name, attributes) => `<text:${name} text:level="1" ${attributes}><style:list-level-properties text:min-label-width="0.5cm"/></text:${name}>`;
+  const archive = {
+    mimetype: "application/vnd.oasis.opendocument.text",
+    "META-INF/manifest.xml": `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">${encrypted ? "<manifest:encryption-data/>" : ""}</manifest:manifest>`,
+    "styles.xml": `<office:document-styles ${ns}><office:styles>` +
+      `<text:outline-style style:name="Outline">${level("outline-level-style", 'style:num-format="1" style:num-suffix="."')}</text:outline-style>` +
+      '</office:styles><office:automatic-styles><style:page-layout style:name="L"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin="2cm"/></style:page-layout></office:automatic-styles>' +
+      '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L"><style:footer><text:p>Page <text:page-number/> of <text:page-count/></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>',
+    "content.xml": `<office:document-content ${ns}><office:automatic-styles>` +
+      '<style:style style:name="Break" style:family="paragraph"><style:paragraph-properties fo:break-before="page"><style:tab-stops><style:tab-stop style:position="10cm" style:type="right"/></style:tab-stops></style:paragraph-properties></style:style>' +
+      '<style:style style:name="Bold" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>' +
+      `<text:list-style style:name="List">${level("list-level-style-number", 'style:num-format="가, 나, 다, ..." style:num-suffix=")"')}</text:list-style>` +
+      "</office:automatic-styles><office:body><office:text>" +
+      Array.from({ length: text }, (_, index) => `<text:p>Paragraph ${index + 1}.</text:p>`).join("") +
+      '<text:h text:outline-level="1">첫 제목</text:h>' +
+      '<text:p>나누어진 <text:span text:style-name="Bold">한글</text:span><text:s/>문장<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>각주 내용</text:p></text:note-body></text:note></text:p>' +
+      '<text:list text:style-name="List"><text:list-item><text:p>하나</text:p></text:list-item><text:list-item><text:p>둘</text:p></text:list-item></text:list>' +
+      '<table:table><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell table:number-columns-spanned="2"><text:p>합친 칸</text:p></table:table-cell><table:covered-table-cell/></table:table-row></table:table>' +
+      '<text:p><draw:frame text:anchor-type="as-char" svg:width="1cm" svg:height="1cm"><draw:image xlink:href="https://tracker.example/pixel.png"/></draw:frame></text:p>' +
+      '<text:p text:style-name="Break">왼쪽<text:tab/>오른쪽</text:p>' +
+      '<text:p><text:a xlink:href="https://example.com/odt">example link</text:a></text:p>' +
+      "</office:text></office:body></office:document-content>",
+  };
+  const file = new JSZip();
+  // The type has to be the first entry and stored as it is.
+  for (const [name, body] of Object.entries(archive)) file.file(name, body, { compression: name === "mimetype" ? "STORE" : "DEFLATE" });
+  return file.generateAsync({ type: "nodebuffer" });
+}
+
+/** Two chapters whose styles, ids and scripts try to reach further than they should. */
+export function makeEpub({ encrypted = false } = {}) {
+  const chapter = (style, body) => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title>
+    <meta http-equiv="refresh" content="0;url=https://evil.example/"/><link rel="stylesheet" href="../${style}.css"/></head><body>${body}</body></html>`;
+  return zip({
+    mimetype: "application/epub+zip",
+    "META-INF/container.xml": '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>',
+    ...(encrypted && { "META-INF/encryption.xml": '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/></encryption>' }),
+    "OPS/book.opf": '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>' +
+      '<item id="a" href="text/a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="text/b%20b.xhtml" media-type="application/xhtml+xml"/><item id="p" href="dot.svg" media-type="image/svg+xml"/></manifest>' +
+      '<spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+    "OPS/nav.xhtml": '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="text/a.xhtml">첫 장</a></li><li><a href="text/b%20b.xhtml">둘째 장</a><ol><li><a href="text/b%20b.xhtml#same">작은 제목</a></li></ol></li></ol></nav></body></html>',
+    "OPS/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>',
+    "OPS/red.css": 'body { color: rgb(255, 0, 0) } p { background: url("https://tracker.example/a.png") } * { font-size: 20px }',
+    "OPS/blue.css": '@import "size.css"; body { color: rgb(0, 0, 255); }',
+    "OPS/size.css": "h2 { font-size: 40px }",
+    "OPS/text/a.xhtml": chapter("red", '<p id="same">한글 문장</p><a href="b%20b.xhtml#same">다음 장으로</a><img src="../dot.svg"/><img src="https://tracker.example/b.png"/><script>parent.postMessage({ event: "link", value: { url: "https://evil.example" } }, "*")</script>'),
+    "OPS/text/b b.xhtml": chapter("blue", `${"<p>긴 글</p>".repeat(60)}<h2 id="same" onclick="alert(1)">도착한 한글 문장</h2>${"<p>긴 글</p>".repeat(60)}<a href="https://example.com/epub">example link</a>`),
+  });
+}
+
 export const makeZip = zip;

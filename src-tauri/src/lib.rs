@@ -10,7 +10,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 const MAX_FILE_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_RECENT: usize = 8;
 const EXTENSIONS: &[&str] = &[
-    "pdf", "hwp", "hwpx", "docx", "docm", "dotx", "pptx", "pptm", "ppsx", "potx",
+    "pdf", "hwp", "hwpx", "docx", "docm", "dotx", "pptx", "pptm", "ppsx", "potx", "odt", "ott",
+    "epub",
 ];
 
 /// Files the user has chosen in this session. The page only ever sees the
@@ -116,13 +117,13 @@ fn startup_document(startup: State<'_, Startup>, allowed: State<'_, Allowed>) ->
 #[tauri::command(async)]
 fn pick_document(allowed: State<'_, Allowed>) -> Result<Option<Document>, String> {
     let Some(path) = rfd::FileDialog::new()
-        .add_filter("PDF, HWP, HWPX, DOCX, PPTX", EXTENSIONS)
+        .add_filter("PDF, HWP, HWPX, DOCX, ODT, PPTX, EPUB", EXTENSIONS)
         .pick_file()
     else {
         return Ok(None);
     };
     if !supported_file(&path) {
-        return Err("Supported files: PDF, HWP, HWPX, DOCX and PPTX".into());
+        return Err("Supported files: PDF, HWP, HWPX, DOCX, ODT, PPTX and EPUB".into());
     }
     Ok(Some(allowed.describe(&path)))
 }

@@ -1,0 +1,37 @@
+/* Documents shown as text: DOCX, ODT and EPUB. Their own class names must not
+   meet rules from viewer.css. */
+.flow-body { width: max-content; min-width: 100%; }
+.flow-body section.sheet { position: relative; margin: 0 auto 16px; background: #fff; color: #000; color-scheme: light; box-shadow: 0 1px 3px rgb(0 0 0 / 28%); }
+
+.flow-body p.continued { margin-top: 0 !important; text-indent: 0 !important; counter-increment: none !important; counter-set: none !important; }
+.flow-body p.continued::before { content: none !important; }
+
+/* ODT */
+.odt { box-sizing: border-box; overflow: clip; display: flex; flex-direction: column; }
+.odt > article { flex: 1 0 auto; position: relative; }
+.odt p { margin: 0; position: relative; white-space: pre-wrap; overflow-wrap: break-word; line-height: normal; }
+.odt table { border-collapse: collapse; table-layout: fixed; }
+.odt td { padding: 0; }
+.odt .label { display: inline-block; text-indent: 0; }
+.odt .tab { display: inline-block; text-indent: 0; }
+.odt .missing { display: inline-grid; place-items: center; box-sizing: border-box; border: 1px dashed #9aa5ae; color: #5a6772; font: 12px sans-serif; }
+.odt .notes { border-top: 1px solid #000; width: 30%; margin-top: 16px; }
+
+/* EPUB. Low specificity: the book's own styles win. */
+.epub { box-sizing: border-box; contain: layout paint; }
+.epub > * { display: block; }
+:where(.epub.flowing) { width: 760px; min-height: 480px; padding: 56px 64px; font: 17px/1.65 "Segoe UI", "Malgun Gothic", sans-serif; }
+:where(.epub.fixed body) { margin: 0; }
+:where(.epub.flowing body) { margin: 0; overflow-wrap: break-word; }
+:where(.epub.flowing) :is(img, svg, video) { max-width: 100%; }
+:where(.epub.flowing img) { height: auto; }
+:where(.epub.flowing pre) { white-space: pre-wrap; }
+.epub.fixed { overflow: hidden; }
+
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  #stage, .scroller.flow { height: auto; overflow: visible; padding: 0; background: #fff; }
+  .flow-body section.sheet { margin: 0; box-shadow: none; break-after: page; }
+  .flow-body section.sheet:last-child { break-after: auto; }
+  .flow-body section.epub.flowing { width: auto; min-height: 0; padding: 0; contain: none; }
+}

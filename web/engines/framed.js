@@ -1,4 +1,4 @@
-// DOCX and PPTX become HTML, so they live in a sandboxed frame with an opaque
+// DOCX, ODT, EPUB and PPTX become HTML, so they live in a sandboxed frame with an opaque
 // origin: no access to this page, its storage, the desktop commands or the
 // network. The two sides only exchange messages.
 
@@ -52,7 +52,7 @@ export function openFramed(bytes, format, root, hooks) {
         frame.contentWindow.postMessage({ command: "open", value: bytes.buffer }, "*", [bytes.buffer]);
       },
       opened: (value) => resolve({ view, ...value }),
-      failed: (value) => reject(new Error(value.message)),
+      failed: (value) => reject(Object.assign(new Error(value.message), { key: value.problem })),
       page: (value) => hooks.onPage?.(value),
       zoom: (value) => hooks.onZoom?.(value),
       find: (value) => hooks.onFind?.(value),

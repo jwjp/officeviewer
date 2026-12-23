@@ -1,8 +1,8 @@
 {
   "name": "officeview",
   "private": true,
-  "version": "0.1.0",
-  "description": "Offline, read-only viewer for PDF, HWP, HWPX, DOCX and PPTX",
+  "version": "0.1.1",
+  "description": "Offline, read-only viewer for PDF, HWP, HWPX, DOCX, ODT, PPTX and EPUB",
   "license": "MIT",
   "type": "module",
   "scripts": {

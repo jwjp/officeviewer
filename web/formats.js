@@ -98,10 +98,11 @@ export function detectFormat(bytes) {
     if (has((name) => /^Contents\/(section\d+|header)\.xml$/i.test(name))) return { format: "hwpx" };
     if (has((name) => /^word\/document\d*\.xml$/i.test(name))) return { format: "docx" };
     if (has((name) => /^ppt\/presentation\.xml$/i.test(name))) return { format: "pptx" };
-    if (has((name) => name === "META-INF/container.xml")) return { problem: "notYet" };
+    if (has((name) => name === "META-INF/container.xml")) return { format: "epub" };
     // An OpenDocument file names its type in the first, uncompressed entry.
     const label = new TextDecoder().decode(bytes.subarray(30, 90));
     if (label.startsWith("mimetypeapplication/vnd.oasis.opendocument.")) {
+      if (label.includes(".opendocument.text")) return { format: "odt" };
       return { problem: label.includes(".spreadsheet") ? "spreadsheet" : "notYet" };
     }
     if (has((name) => /^xl\/workbook\./i.test(name))) return { problem: "spreadsheet" };

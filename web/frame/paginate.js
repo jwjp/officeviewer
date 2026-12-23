@@ -109,7 +109,7 @@ function takeLines(paragraph, line, taken) {
 
 /** `tolerance` is how far past the page height a page may run, as a ratio. */
 export function splitLongPages(root, { isHeading, tolerance }) {
-  for (const section of [...root.querySelectorAll("section.docx")]) {
+  for (const section of [...root.querySelectorAll("section.sheet")]) {
     const height = Number.parseFloat(getComputedStyle(section).minHeight);
     const article = section.querySelector(":scope > article");
     if (!article || !(height > 0) || section.offsetHeight <= height * (1 + tolerance) + 1) continue;
@@ -161,7 +161,7 @@ export function splitLongPages(root, { isHeading, tolerance }) {
       article.lastElementChild.style.marginBottom = "0";
     }
   }
-  for (const section of root.querySelectorAll("section.docx")) keepToPaper(section);
+  for (const section of root.querySelectorAll("section.sheet")) keepToPaper(section);
 }
 
 /**
