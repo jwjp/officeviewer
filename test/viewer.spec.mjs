@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { makeDocx, makeHwp, makePdf, makePptx } from "./fixtures.mjs";
+import { makeDocx, makeHwp, makeLongDocx, makePdf, makePptx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -93,6 +93,30 @@ test("DOCX: pages, contents, search and links stay in the sandbox", async ({ pag
   await expect(page.locator("#linkDialog")).toBeHidden();
   await frameOf(page).getByText("example link").click();
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/docx");
+});
+
+test("DOCX: a document without saved breaks is split into pages", async ({ page }) => {
+  await open(page, "long.docx", await makeLongDocx(120, 80, 150));
+  await expect(page.locator("#tools")).toBeVisible();
+  const result = await frameOf(page).locator(".flow-body").evaluate((body) => {
+    const pages = [...body.querySelectorAll("section.docx")];
+    return {
+      count: pages.length,
+      heights: new Set(pages.map((item) => item.offsetHeight)).size,
+      words: body.textContent.match(/wrapped words /g).length,
+      text: body.textContent.match(/(Paragraph|Row|Line) \d+\.|The end\./g),
+    };
+  });
+  expect(result.count).toBeGreaterThan(2);
+  expect(result.heights).toBe(1);
+  expect(result.words).toBe(1200);
+  expect(result.text).toEqual([
+    ...Array.from({ length: 120 }, (_, index) => `Paragraph ${index + 1}.`),
+    ...Array.from({ length: 80 }, (_, index) => `Row ${index + 1}.`),
+    ...Array.from({ length: 150 }, (_, index) => `Line ${index + 1}.`),
+    "The end.",
+  ]);
+  await expect(page.locator("#pageCount")).toHaveText(`/ ${result.count}`);
 });
 
 test("the document frame cannot reach the app or the network", async ({ page }) => {

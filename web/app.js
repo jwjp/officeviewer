@@ -333,7 +333,25 @@ document.addEventListener("keydown", (event) => {
   runAction(action);
 });
 
+onClick("updateButton", async () => {
+  try {
+    await invoke("install_update");
+  } catch (error) {
+    console.error(error);
+    notify(t("updateFailed"));
+  }
+});
+
+// Checked quietly: being offline is normal for this app.
+async function checkForUpdate() {
+  const version = await invoke("prepare_update").catch(() => null);
+  if (!version) return;
+  $("updateButton").title = t("updateReady", { version });
+  $("updateButton").hidden = false;
+}
+
 applyLanguage();
+if (invoke) checkForUpdate();
 const startup = invoke ? await invoke("startup_document").catch(() => null) : null;
 if (startup) openPath(startup);
 else showWelcome();

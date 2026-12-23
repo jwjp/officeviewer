@@ -12,10 +12,10 @@ An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX) and
 | --- | --- | --- |
 | PDF | `.pdf` | Protected files work. Form entry and scripts inside documents are off |
 | Hangul | `.hwp` `.hwpx` | HWP 3.0, 5.0 and HWPX, including protected files. Without the document's fonts, similar ones are used, so line breaks and page count can differ |
-| Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, so positions and page count can differ from Word |
+| Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, or are worked out by the app when there are none. Positions and page count can differ from Word |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | Animations and transitions are not played |
 
-The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files and password-protected Word or PowerPoint files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
+The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files, ODT, RTF, EPUB, and password-protected Word or PowerPoint files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
 
 When the exact layout matters, such as for a formal submission, check the document in the program that made it.
 
@@ -33,14 +33,18 @@ Shortcuts: `Ctrl+O` open, `Ctrl+F` find, `F3` and `Shift+F3` next and previous m
 
 ## Windows app
 
-There is no official release yet. To build it, install Node.js and the [Tauri prerequisites](https://tauri.app/start/prerequisites/), then run:
+Download the installer from [GitHub Releases](https://github.com/jwjp/officeviewer/releases). It is not code-signed, so SmartScreen may warn; you can compare the file with `SHA256SUMS.txt`. Installing it does not change your default apps.
+
+When it starts, the app asks GitHub for a newer version. Updates are checked against a signature and installed only when you choose **Install update**. The app uses the internet for nothing else.
+
+To build it yourself, install Node.js and the [Tauri prerequisites](https://tauri.app/start/prerequisites/), then run:
 
 ```sh
 npm ci --ignore-scripts
 npm run desktop:build
 ```
 
-The installer appears in `src-tauri/target/release/bundle/nsis/`. It is not code-signed, so SmartScreen may warn, and it does not update itself. Installing it does not change your default apps.
+The installer appears in `src-tauri/target/release/bundle/nsis/`. Releases are described in [docs/releasing.md](docs/releasing.md).
 
 ## How documents are kept contained
 

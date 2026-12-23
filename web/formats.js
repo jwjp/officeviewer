@@ -85,6 +85,8 @@ export function detectFormat(bytes) {
     return { problem: "unknown" };
   }
 
+  if (startsWith(bytes, "{\\rtf")) return { problem: "notYet" };
+
   if (startsWith(bytes, "PK")) {
     const entries = readZipEntries(bytes);
     if (!entries) return { problem: "damaged" };
@@ -96,6 +98,12 @@ export function detectFormat(bytes) {
     if (has((name) => /^Contents\/(section\d+|header)\.xml$/i.test(name))) return { format: "hwpx" };
     if (has((name) => /^word\/document\d*\.xml$/i.test(name))) return { format: "docx" };
     if (has((name) => /^ppt\/presentation\.xml$/i.test(name))) return { format: "pptx" };
+    if (has((name) => name === "META-INF/container.xml")) return { problem: "notYet" };
+    // An OpenDocument file names its type in the first, uncompressed entry.
+    const label = new TextDecoder().decode(bytes.subarray(30, 90));
+    if (label.startsWith("mimetypeapplication/vnd.oasis.opendocument.")) {
+      return { problem: label.includes(".spreadsheet") ? "spreadsheet" : "notYet" };
+    }
     if (has((name) => /^xl\/workbook\./i.test(name))) return { problem: "spreadsheet" };
   }
   return { problem: "unknown" };

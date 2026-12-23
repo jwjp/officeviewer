@@ -12,10 +12,10 @@ PDF, 한글(HWP·HWPX), Word(DOCX), PowerPoint(PPTX) 문서를 여는 읽기 전
 | --- | --- | --- |
 | PDF | `.pdf` | 암호 문서 지원. 양식 입력과 문서 안의 스크립트는 실행하지 않음 |
 | 한글 | `.hwp` `.hwpx` | HWP 3.0, 5.0, HWPX와 암호 문서 지원. 문서의 글꼴이 기기에 없으면 비슷한 글꼴로 표시되어 줄바꿈과 쪽수가 달라질 수 있음 |
-| Word | `.docx` `.docm` `.dotx` | Word가 저장한 쪽 나눔 표시를 따르므로 쪽 위치와 쪽수가 Word와 다를 수 있음 |
+| Word | `.docx` `.docm` `.dotx` | Word가 저장한 쪽 나눔 표시를 따르고, 표시가 없으면 앱이 계산함. 쪽 위치와 쪽수가 Word와 다를 수 있음 |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | 애니메이션과 전환 효과는 재생하지 않음 |
 
-파일은 200MB까지 열 수 있습니다. 매크로는 실행하지 않습니다. 구형 `.doc`·`.ppt`와 암호가 걸린 Word·PowerPoint 문서는 지원하지 않으며, 열면 이유를 알려 줍니다. 스프레드시트는 [Sheetview](https://github.com/jwjp/sheetviewer)를 사용하세요.
+파일은 200MB까지 열 수 있습니다. 매크로는 실행하지 않습니다. 구형 `.doc`·`.ppt`, ODT, RTF, EPUB과 암호가 걸린 Word·PowerPoint 문서는 지원하지 않으며, 열면 이유를 알려 줍니다. 스프레드시트는 [Sheetview](https://github.com/jwjp/sheetviewer)를 사용하세요.
 
 제출용 문서처럼 원본과 똑같은 배치가 중요하면 해당 문서를 만든 프로그램에서 확인하세요.
 
@@ -33,14 +33,18 @@ PDF, 한글(HWP·HWPX), Word(DOCX), PowerPoint(PPTX) 문서를 여는 읽기 전
 
 ## Windows 앱
 
-아직 정식 배포본이 없습니다. 직접 빌드하려면 Node.js와 [Tauri 준비물](https://tauri.app/start/prerequisites/)을 설치한 뒤 실행하세요.
+[GitHub Releases](https://github.com/jwjp/officeviewer/releases)에서 설치 파일을 받으세요. 코드 서명이 없어 SmartScreen 경고가 나올 수 있으니, 받은 파일이 `SHA256SUMS.txt`와 일치하는지 확인할 수 있습니다. 설치해도 기존 기본 앱은 바뀌지 않습니다.
+
+앱을 켜면 GitHub에서 새 버전을 확인합니다. 새 버전은 서명을 검증하며, **업데이트 설치**를 눌러야 설치됩니다. 이 확인 외에는 인터넷을 사용하지 않습니다.
+
+직접 빌드하려면 Node.js와 [Tauri 준비물](https://tauri.app/start/prerequisites/)을 설치한 뒤 실행하세요.
 
 ```sh
 npm ci --ignore-scripts
 npm run desktop:build
 ```
 
-설치 파일은 `src-tauri/target/release/bundle/nsis/`에 생깁니다. 코드 서명이 없어 SmartScreen 경고가 나올 수 있고, 자동 업데이트는 없습니다. 설치해도 기존 기본 앱은 바뀌지 않습니다.
+설치 파일은 `src-tauri/target/release/bundle/nsis/`에 생깁니다. 배포 절차는 [docs/releasing.md](docs/releasing.md)(영어)에 있습니다.
 
 ## 안전하게 여는 방법
 

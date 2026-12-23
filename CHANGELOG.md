@@ -6,3 +6,4 @@
 - Page navigation, zoom, search, text selection, page previews, contents and printing.
 - Password-protected PDF and HWP documents.
 - Full-screen presentation for PPTX.
+- Signed automatic updates in the Windows app.

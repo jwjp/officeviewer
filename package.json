@@ -12,7 +12,8 @@
     "test:browser": "playwright test",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build --config src-tauri/tauri.local.conf.json",
+    "desktop:build:release": "tauri build"
   },
   "devDependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",

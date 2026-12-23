@@ -5,6 +5,7 @@ use std::{
 
 use serde::Serialize;
 use tauri::{ipc::Response, Manager, State};
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 const MAX_FILE_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_RECENT: usize = 8;
@@ -17,6 +18,7 @@ const EXTENSIONS: &[&str] = &[
 struct Allowed(Mutex<Vec<PathBuf>>);
 struct Startup(Option<usize>);
 struct RecentStore(Option<PathBuf>);
+struct ReadyUpdate(Mutex<Option<(Update, Vec<u8>)>>);
 
 #[derive(Serialize)]
 struct Document {
@@ -177,6 +179,31 @@ fn open_link(url: String) -> Result<(), String> {
     Err("Opening links is only available in the Windows app".into())
 }
 
+/// Downloads a newer version, if there is one. The updater checks its
+/// signature before the bytes are returned.
+#[tauri::command]
+async fn prepare_update(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let updater = app.updater().map_err(|error| error.to_string())?;
+    let Some(update) = updater.check().await.map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|error| error.to_string())?;
+    let version = update.version.clone();
+    let ready = app.state::<ReadyUpdate>();
+    *ready.0.lock().map_err(|error| error.to_string())? = Some((update, bytes));
+    Ok(Some(version))
+}
+
+#[tauri::command]
+fn install_update(ready: State<'_, ReadyUpdate>) -> Result<(), String> {
+    let ready = ready.0.lock().map_err(|error| error.to_string())?;
+    let (update, bytes) = ready.as_ref().ok_or("No update has been downloaded")?;
+    update.install(bytes).map_err(|error| error.to_string())
+}
+
 pub fn run() {
     let allowed = Allowed(Mutex::new(Vec::new()));
     let startup = std::env::args_os()
@@ -188,6 +215,8 @@ pub fn run() {
     tauri::Builder::default()
         .manage(allowed)
         .manage(Startup(startup))
+        .manage(ReadyUpdate(Mutex::new(None)))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let store = app.path().app_config_dir().ok();
             app.manage(RecentStore(store.map(|folder| folder.join("recent.json"))));
@@ -199,7 +228,9 @@ pub fn run() {
             read_document,
             recent_documents,
             clear_recent,
-            open_link
+            open_link,
+            prepare_update,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Officeview");

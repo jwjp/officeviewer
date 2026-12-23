@@ -44,6 +44,8 @@ test("older and protected Office files get their own explanation", () => {
 
 test("other, damaged and oversized archives are refused", async () => {
   assert.deepEqual(detectFormat(await makeZip({ "xl/workbook.xml": "" })), { problem: "spreadsheet" });
+  assert.deepEqual(detectFormat(ascii("{\\rtf1 text}")), { problem: "notYet" });
+  assert.deepEqual(detectFormat(await makeZip({ "META-INF/container.xml": "" })), { problem: "notYet" });
   assert.deepEqual(detectFormat(await makeZip({ "readme.txt": "" })), { problem: "unknown" });
   const docx = await makeDocx();
   assert.deepEqual(detectFormat(docx.subarray(0, docx.length - 200)), { problem: "damaged" });

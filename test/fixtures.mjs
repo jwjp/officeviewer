@@ -75,6 +75,20 @@ export function makeDocx() {
   });
 }
 
+/** Like a Google Docs export: many paragraphs and a long table, no page breaks. */
+export function makeLongDocx(paragraphs, rows, lines = 0) {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const line = (text) => `<w:p><w:pPr><w:spacing w:before="120" w:after="240"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  const list = (make, count) => Array.from({ length: count }, (_, index) => make(index + 1)).join("");
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"]]),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/document.xml": `${XML}<w:document xmlns:w="${w}"><w:body>${list((n) => line(`Paragraph ${n}.`), paragraphs)}` +
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>${list((n) => `<w:tr><w:tc>${line(`Row ${n}.`)}</w:tc></w:tr>`, rows)}</w:tbl><w:p><w:r>${list((n) => `<w:t>Line ${n}.</w:t><w:br/>`, lines)}<w:t>${"wrapped words ".repeat(lines * 8)}</w:t></w:r></w:p>${line("The end.")}` +
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>',
+  });
+}
+
 export function makePptx(texts) {
   const p = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
   const tree = (shapes) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld>`;

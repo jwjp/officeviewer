@@ -22,18 +22,17 @@ DOCX and PPTX become HTML, so they are the risky ones. `engines/framed.js` puts 
 Every view has the same methods: `setZoom`, `zoomBy`, `goTo`, `find`, `findStep`, `setSide`, `print`, `focus` and `destroy`.
 
 - `paged-view.js` handles fixed-size pages. It is used directly for PDF and HWP and inside the frame for PPTX. Only pages near the viewport are drawn. The comment at the top lists what a document has to provide.
-- `frame/docx-entry.js` has its own flowing view, because Word files do not store page positions.
+- `frame/docx-entry.js` has its own flowing view, because Word files do not store page positions. `frame/paginate.js` splits pages that are too tall, which is every document that was not last saved by Word.
 - `engines/framed.js` forwards the same methods into the frame.
 
 Search (`find.js`) drops white space because PDF and HWP split lines into many runs. Matches keep their run and offset, and are painted with the CSS Custom Highlight API. PPTX marks the whole text box instead.
 
 ## Desktop shell
 
-The page never handles paths. `lib.rs` keeps the files the user chose and gives the page a number for each; `read_document` accepts only those numbers.
+The page never handles paths. `lib.rs` keeps the files the user chose and gives the page a number for each; `read_document` accepts only those numbers. Updates are downloaded and verified in `lib.rs` as well; the page only learns the version.
 
 ## Limits and decisions
 
 - **`.doc` and `.ppt`:** no light, maintained renderer exists. LibreOffice compiled to WebAssembly could do it, but the package is about 250 MB.
 - **Equations in HWP:** see the comment in `hwp-worker.js`. It can go once rhwp is newer than 0.9.3.
 - **ODT, RTF and EPUB:** not started. Each needs its own sandboxed frame like DOCX.
-- **Automatic updates:** need a signing key that must be kept for the life of the app, so they are left out until one is chosen.
