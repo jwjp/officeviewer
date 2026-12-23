@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-23
 
 - First version: PDF, HWP, HWPX, DOCX and PPTX on the web and in a Windows app.
 - Page navigation, zoom, search, text selection, page previews, contents and printing.
