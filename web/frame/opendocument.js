@@ -1,9 +1,12 @@
 // Turns the parts OpenDocument texts and presentations share into HTML: styles,
 // paragraphs, lists, tables, pictures and shapes.
 import JSZip from "jszip";
-import { problem } from "./flow-view.js";
+import { chartToSvg } from "./chart.js";
 import { fillCss } from "./fill.js";
+import { problem } from "./flow-view.js";
+import { isMetafile, metafileUrl } from "./metafile.js";
 import { formatNumber } from "./numbering.js";
+import { readOdfChart } from "./odf-chart.js";
 import { fitPath, shapeOutline } from "./shapes.js";
 
 const UNITS = { in: 96, inch: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, px: 1 };
@@ -724,7 +727,7 @@ export class Converter {
     }
     const object = kid(node, "draw:object")?.getAttribute("xlink:href");
     const images = kids(node, "draw:image").map((image) => image.getAttribute("xlink:href")).filter(Boolean);
-    this.pictures.push(this.picture(object, images).then((picture) => {
+    this.pictures.push(this.picture(object, images, width, height).then((picture) => {
       if (picture) {
         const mirror = props["style:mirror"] ?? "";
         if (/^horizontal/.test(mirror)) picture.style.transform = "scaleX(-1)";
@@ -753,11 +756,13 @@ export class Converter {
     return holder;
   }
 
-  async picture(object, images) {
+  async picture(object, images, width, height) {
     if (object) {
-      const source = await this.zip.file(`${object.replace(/^\.\//, "")}/content.xml`)?.async("string");
-      const root = source && new DOMParser().parseFromString(source, "application/xml").documentElement;
+      const source = await this.zip.file(`${object.replace(/^\.\/|\/$/g, "")}/content.xml`)?.async("string");
+      const root = source && new DOMParser().parseFromString(source.replace(/^\ufeff/, ""), "application/xml").documentElement;
       if (root?.localName === "math") return document.importNode(root, true);
+      const chart = root?.getElementsByTagName("chart:chart").length ? chartPicture(root, width, height) : null;
+      if (chart) return chart;
     }
     for (const href of images) {
       const url = await this.pictureUrl(href);
@@ -778,6 +783,7 @@ export class Converter {
     if (!this.urls.has(href)) {
       this.urls.set(href, (async () => {
         const bytes = await this.zip.file(href.replace(/^\.\//, ""))?.async("uint8array");
+        if (bytes && isMetafile(bytes)) return metafileUrl(bytes);
         const type = bytes && imageType(bytes);
         return type ? URL.createObjectURL(new Blob([bytes], { type })) : null;
       })());
@@ -994,7 +1000,7 @@ function imageType(bytes) {
 async function read(zip, name) {
   const text = await zip.file(name)?.async("string");
   if (!text) return null;
-  const root = new DOMParser().parseFromString(text, "application/xml");
+  const root = new DOMParser().parseFromString(text.replace(/^\ufeff/, ""), "application/xml");
   if (root.querySelector("parsererror")) throw problem("damaged");
   return root.documentElement;
 }
@@ -1004,4 +1010,19 @@ export async function openPackage(bytes) {
   const zip = await JSZip.loadAsync(bytes);
   if ((await zip.file("META-INF/manifest.xml")?.async("string"))?.includes(":encryption-data")) throw problem("encryptedOffice");
   return [zip, await read(zip, "content.xml"), await read(zip, "styles.xml")];
+}
+
+function chartPicture(root, width, height) {
+  try {
+    const model = readOdfChart(root);
+    if (!model?.groups.length) return null;
+    const image = make("img");
+    image.src = URL.createObjectURL(new Blob([chartToSvg(model, width || 480, height || 270)], { type: "image/svg+xml" }));
+    image.style.cssText = "width: 100%; height: 100%; display: block";
+    return image;
+  } catch (error) {
+    // The picture saved with the chart is still there.
+    console.warn("A chart could not be drawn", error);
+    return null;
+  }
 }

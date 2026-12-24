@@ -1,5 +1,6 @@
 import { renderAsync } from "docx-preview";
 import JSZip from "jszip";
+import { prepareDocx } from "./docx-prepare.js";
 import { FlowView, settle } from "./flow-view.js";
 import { splitLongPages } from "./paginate.js";
 import { runFrame } from "./runtime.js";
@@ -14,14 +15,16 @@ function headingLevels(model) {
   return levels;
 }
 
-async function hasSavedPages(bytes) {
-  const archive = await JSZip.loadAsync(bytes);
+async function hasSavedPages(archive) {
   const main = archive.file(/^word\/document\d*\.xml$/i)[0];
   return (await main?.async("string"))?.includes("lastRenderedPageBreak") ?? false;
 }
 
 runFrame(async (bytes, root, hooks) => {
   const view = new FlowView(root, hooks);
+  const archive = await JSZip.loadAsync(bytes);
+  const paged = await hasSavedPages(archive);
+  if (await prepareDocx(archive)) bytes = await archive.generateAsync({ type: "uint8array" });
   const model = await renderAsync(bytes, view.body, view.styles, {
     className: "docx",
     inWrapper: false,
@@ -37,7 +40,7 @@ runFrame(async (bytes, root, hooks) => {
   splitLongPages(view.body, {
     isHeading: (node) => levelOf(node) !== undefined,
     // Word's own breaks win; only pages that clearly overflow are split again.
-    tolerance: (await hasSavedPages(bytes)) ? 0.15 : 0,
+    tolerance: paged ? 0.15 : 0,
   });
   view.start();
   return { view, outline: view.outline(levelOf) };
