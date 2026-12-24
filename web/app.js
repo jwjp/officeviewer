@@ -33,7 +33,8 @@ async function openDocument(name, read) {
     const bytes = await read();
     if (token !== openToken) return;
     if (bytes.length > MAX_FILE_BYTES) throw new Problem("tooLarge");
-    const found = detectFormat(bytes);
+    const found = await detectFormat(bytes);
+    if (token !== openToken) return;
     if (found.problem) throw new Problem(found.problem);
     const size = bytes.length;
     if (found.format.startsWith("hwp")) showBusy(t("loadingHwp"));

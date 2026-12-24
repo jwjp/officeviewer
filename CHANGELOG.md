@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Opens ODT and ODP files whose type entry is compressed.
+
 ## 0.1.3 - 2026-12-24
 
 - Draws charts in DOCX, ODT and ODP documents.
