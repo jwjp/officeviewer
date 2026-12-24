@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self'; frame-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'" />
-    <meta name="description" content="PDF, HWP, HWPX, DOCX, ODT, PPTX, EPUB 문서를 기기 안에서 여는 오픈소스 뷰어" />
+    <meta name="description" content="An open-source viewer that opens PDF, HWP, HWPX, DOCX, ODT, RTF, PPTX, ODP and EPUB documents on your device" />
     <title>Officeview</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="stylesheet" href="./base.css" />
@@ -80,7 +80,7 @@
       <div id="busy" class="busy" role="status" hidden><span class="spinner"></span><span id="busyText"></span></div>
     </main>
     <div id="notice" class="notice" role="status" hidden></div>
-    <input id="fileInput" type="file" accept=".pdf,.hwp,.hwpx,.docx,.docm,.dotx,.odt,.ott,.pptx,.pptm,.ppsx,.potx,.epub" hidden />
+    <input id="fileInput" type="file" accept=".pdf,.hwp,.hwpx,.docx,.docm,.dotx,.odt,.ott,.rtf,.pptx,.pptm,.ppsx,.potx,.odp,.otp,.epub" hidden />
 
     <dialog id="passwordDialog">
       <form method="dialog">

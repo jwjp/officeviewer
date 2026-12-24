@@ -5,7 +5,7 @@ if (-not $env:CI) { throw 'Run this in CI. It would replace and remove an instal
 
 $classes = 'HKCU:\Software\Classes'
 $progId = 'Officeview.Document'
-$extensions = 'pdf', 'hwp', 'hwpx', 'docx', 'docm', 'dotx', 'pptx', 'pptm', 'ppsx', 'potx', 'odt', 'ott', 'epub'
+$extensions = 'pdf', 'hwp', 'hwpx', 'docx', 'docm', 'dotx', 'pptx', 'pptm', 'ppsx', 'potx', 'odt', 'ott', 'rtf', 'odp', 'otp', 'epub'
 
 function Assert-That([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }

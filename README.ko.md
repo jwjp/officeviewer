@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT), PowerPoint(PPTX), 전자책(EPUB) 문서를 여는 읽기 전용 오픈소스 뷰어입니다. 웹과 Windows 앱이 같은 화면을 사용합니다. 파일은 기기 안에서만 읽고 어디에도 보내지 않습니다.
+PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT·ODP), RTF, PowerPoint(PPTX), 전자책(EPUB) 문서를 여는 읽기 전용 오픈소스 뷰어입니다. 웹과 Windows 앱이 같은 화면을 사용합니다. 파일은 기기 안에서만 읽고 어디에도 보내지 않습니다.
 
 [웹에서 사용하기](https://jwjp.github.io/officeviewer/)
 
@@ -13,11 +13,13 @@ PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT), PowerPoint(PPTX), 전자�
 | PDF | `.pdf` | 암호 문서 지원. 양식 입력과 문서 안의 스크립트는 실행하지 않음 |
 | 한글 | `.hwp` `.hwpx` | HWP 3.0, 5.0, HWPX와 암호 문서 지원. 문서의 글꼴이 기기에 없으면 비슷한 글꼴로 표시되어 줄바꿈과 쪽수가 달라질 수 있음 |
 | Word | `.docx` `.docm` `.dotx` | Word가 저장한 쪽 나눔 표시를 따르고, 표시가 없으면 앱이 계산함. 쪽 위치와 쪽수가 Word와 다를 수 있음 |
-| OpenDocument | `.odt` `.ott` | 쪽 나눔은 앱이 계산하고 각주는 문서 끝에 모아 표시함. 차트와 복잡한 도형은 표시되지 않을 수 있음 |
+| OpenDocument 문서 | `.odt` `.ott` | 쪽 나눔은 앱이 계산하고 각주는 문서 끝에 모아 표시함. 차트는 표시되지 않을 수 있음 |
+| RTF | `.rtf` | 쪽 나눔은 앱이 계산하고 각주는 문서 끝에 모아 표시함. 벡터 그림(WMF, EMF)과 수식은 제대로 표시되지 않을 수 있음 |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | 애니메이션과 전환 효과는 재생하지 않음 |
+| OpenDocument 발표 자료 | `.odp` `.otp` | 애니메이션과 전환 효과, 소리와 영상은 재생하지 않음. 차트는 표시되지 않을 수 있음 |
 | 전자책 | `.epub` | 쪽 대신 장 단위로 표시함. 책에 포함된 스크립트는 실행하지 않음 |
 
-파일은 200MB까지 열 수 있습니다. 매크로는 실행하지 않습니다. 구형 `.doc`·`.ppt`, RTF, ODP, 복제 방지(DRM)가 걸린 전자책과 암호가 걸린 Word·PowerPoint·ODT 문서는 지원하지 않으며, 열면 이유를 알려 줍니다. 스프레드시트는 [Sheetview](https://github.com/jwjp/sheetviewer)를 사용하세요.
+파일은 200MB까지 열 수 있습니다. 매크로는 실행하지 않습니다. 구형 `.doc`·`.ppt`, 복제 방지(DRM)가 걸린 전자책과 암호가 걸린 Word·PowerPoint·OpenDocument 문서는 지원하지 않으며, 열면 이유를 알려 줍니다. 스프레드시트는 [Sheetview](https://github.com/jwjp/sheetviewer)를 사용하세요.
 
 제출용 문서처럼 원본과 똑같은 배치가 중요하면 해당 문서를 만든 프로그램에서 확인하세요.
 
@@ -26,9 +28,9 @@ PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT), PowerPoint(PPTX), 전자�
 - 쪽 이동, 너비·쪽 맞춤, 10%~500% 확대
 - 문서 전체에서 찾기. 대소문자와 띄어쓰기를 구분하지 않음
 - 글자 선택과 복사
-- 쪽 미리보기(PDF·한글·PowerPoint)와 목차(문서에 있을 때)
-- 인쇄, PowerPoint 전체 화면 발표
-- 한국어·영어 화면, 시스템 설정을 따르는 어두운 화면
+- 쪽 미리보기(PDF·한글·발표 자료)와 목차(문서에 있을 때)
+- 인쇄, PowerPoint와 ODP 전체 화면 발표
+- 영어·한국어 화면(처음에는 영어), 시스템 설정을 따르는 어두운 화면
 - Windows 앱: 연결 프로그램 등록, 최근 문서
 
 단축키: `Ctrl+O` 열기, `Ctrl+F` 찾기, `F3`·`Shift+F3` 다음·이전 결과, `Ctrl+P` 인쇄, `Ctrl` `+` `-` `0` 배율
@@ -52,7 +54,7 @@ npm run desktop:build
 
 - 파일 형식은 확장자가 아니라 내용으로 판단합니다.
 - 한글 문서는 별도 워커에서 읽고, 스크립트와 네트워크가 막힌 이미지로 표시합니다.
-- Word와 PowerPoint는 앱, 저장소, 네트워크에 접근할 수 없는 sandbox 프레임 안에서 표시합니다. 외부에 연결된 그림과 영상은 불러오지 않습니다.
+- 나머지 문서는 웹 페이지 형태로 바꿔 앱, 저장소, 네트워크에 접근할 수 없는 sandbox 프레임 안에서 표시합니다. 외부에 연결된 그림과 영상은 불러오지 않습니다.
 - 링크는 웹과 이메일만 허용하고, 열기 전에 주소를 보여 줍니다.
 - Windows 앱의 화면은 사용자가 고른 파일과 최근 문서만 읽을 수 있습니다.
 

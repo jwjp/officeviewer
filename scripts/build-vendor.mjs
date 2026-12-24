@@ -39,7 +39,7 @@ for (const [from, to] of copies) {
 // The frames have an opaque origin, where module scripts would need CORS
 // headers. Classic bundles load everywhere.
 await build({
-  entryPoints: Object.fromEntries(["docx", "odt", "epub", "pptx"].map((name) => [name, join(root, `web/frame/${name}-entry.js`)])),
+  entryPoints: Object.fromEntries(["docx", "odt", "rtf", "epub", "pptx", "odp"].map((name) => [name, join(root, `web/frame/${name}-entry.js`)])),
   outdir: join(vendor, "frame"),
   bundle: true,
   format: "iife",

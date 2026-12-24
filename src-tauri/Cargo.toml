@@ -1,7 +1,7 @@
 [package]
 name = "officeview"
-version = "0.1.1"
-description = "Offline viewer for PDF, HWP, HWPX, DOCX, ODT, PPTX and EPUB"
+version = "0.1.2"
+description = "Offline viewer for PDF, HWP, HWPX, DOCX, ODT, RTF, PPTX, ODP and EPUB"
 authors = ["Officeview contributors"]
 edition = "2021"
 license = "MIT"

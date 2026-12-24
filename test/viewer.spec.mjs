@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { makeDocx, makeEpub, makeHwp, makeLongDocx, makeOdt, makePdf, makePptx } from "./fixtures.mjs";
+import { makeDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -152,13 +152,13 @@ test("ODT: long text is split into pages and protected files are explained", asy
   const text = await frameOf(page).locator(".flow-body").evaluate((body) => body.textContent.match(/Paragraph \d+\./g));
   expect(text).toEqual(Array.from({ length: 150 }, (_, index) => `Paragraph ${index + 1}.`));
   await page.setInputFiles("#fileInput", { name: "secret.odt", mimeType: "", buffer: await makeOdt({ encrypted: true }) });
-  await expect(page.locator("#problemText")).toContainText("암호가 걸린");
+  await expect(page.locator("#problemText")).toContainText("Password-protected");
 });
 
 test("EPUB: chapters keep their own styles and links stay inside the book", async ({ page }) => {
   await open(page, "book.epub", await makeEpub());
   await expect(page.locator("#pageCount")).toHaveText("/ 2");
-  await expect(page.locator("#pageInput")).toHaveAttribute("title", "현재 장");
+  await expect(page.locator("#pageInput")).toHaveAttribute("title", "Current chapter");
   const frame = frameOf(page);
   const style = (selector, name) => frame.locator(selector).first().evaluate((element, key) => getComputedStyle(element)[key], name);
   expect(await style("section:nth-child(1) p", "color")).toBe("rgb(255, 0, 0)");
@@ -237,6 +237,65 @@ test("PPTX: slides, search, previews and presentation", async ({ page }) => {
   await expect(page.locator("#pageInput")).toHaveValue("2");
 });
 
+test("ODP: slides, shapes, exact search, links between slides and presentation", async ({ page }) => {
+  await open(page, "sample.odp", await makeOdp());
+  await expect(page.locator("#pageCount")).toHaveText("/ 3");
+  const frame = frameOf(page);
+  const slide = (index) => frame.locator(".page").nth(index);
+  await expect(slide(0)).toContainText("Opening 발표");
+  // The master's page number belongs on the slide, its empty title does not.
+  await expect(slide(0)).toContainText("Slide 1");
+  await expect(slide(0)).not.toContainText("Click to add");
+  expect(await slide(0).locator(".background").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(0, 51, 102)");
+  // An equation puts the top corner of the triangle a quarter of the way across 4 cm.
+  const clip = await slide(0).locator('[style*="clip-path"]').first().evaluate((element) => element.style.clipPath);
+  expect(clip).toMatch(/M ?37\.8 0 ?L/);
+  // Text that is too tall for its box is made smaller.
+  const fits = await slide(1).locator(".shrink").evaluate((box) => box.firstElementChild.getBoundingClientRect().height <= box.getBoundingClientRect().height + 1);
+  expect(fits).toBe(true);
+
+  await page.fill("#findInput", "발표");
+  await expect(page.locator("#findCount")).toHaveText("1/2");
+  await expect.poll(() => highlights(frame.locator("body"))).toBeGreaterThan(0);
+  await page.press("#findInput", "Enter");
+  await expect(page.locator("#pageInput")).toHaveValue("3");
+  await slide(2).getByText("back to start").click();
+  await expect(page.locator("#pageInput")).toHaveValue("1");
+  await slide(0).getByText("example link").click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/odp");
+  await page.locator('#linkDialog button[value="cancel"]').click();
+
+  await page.click("#pagesButton");
+  await expect(frame.locator(".thumb .odp")).toHaveCount(3);
+  await page.click("#presentButton");
+  await expect(frame.locator(".page.shown")).toContainText("Opening");
+  await frame.locator(".scroller").press("ArrowRight");
+  await expect(frame.locator(".page.shown")).toContainText("Line 1");
+});
+
+test("RTF: text, tables, notes, pages and links", async ({ page }) => {
+  await open(page, "sample.rtf", makeRtf());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  const frame = frameOf(page);
+  await expect(frame.locator("article > p").first()).toHaveText("첫 제목");
+  await expect(frame.locator("article > p", { hasText: /^1\.One$/ })).toBeVisible();
+  await expect(frame.locator("article > p", { hasText: /^2\.Two$/ })).toBeVisible();
+  await expect(frame.locator('td[colspan="2"]')).toHaveText("wide");
+  await expect(frame.locator('td[rowspan="2"]')).toHaveText("tall");
+  await expect(frame.locator("td table td")).toHaveText("inner");
+  await expect(frame.locator("footer")).toHaveText(["Page 1 of 2", "Page 2 of 2"]);
+  await expect(frame.locator("article").last()).toContainText("the note");
+  expect(await frame.locator("img").evaluate((image) => image.naturalWidth)).toBe(1);
+  await expect(frame.locator("body")).not.toContainText("hidden");
+
+  await page.click("#outlineButton");
+  await expect(page.locator("#outline button")).toHaveText(["첫 제목"]);
+  await page.fill("#findInput", "나누어진 한글 문장");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
+  await frame.getByText("example link").click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/rtf");
+});
+
 test("printing draws every page and cleans up", async ({ page }) => {
   await page.addInitScript(() => {
     window.print = () => {
@@ -252,9 +311,14 @@ test("printing draws every page and cleans up", async ({ page }) => {
 
 test("unsupported and broken files explain themselves", async ({ page }) => {
   await open(page, "notes.pdf", Buffer.from("plain text"));
-  await expect(page.locator("#problemText")).toContainText("지원하는 문서가 아닙니다");
-  await page.click("#languageButton");
   await expect(page.locator("#problemText")).toContainText("not a supported document");
+  await page.click("#languageButton");
+  await expect(page.locator("#problemText")).toContainText("지원하는 문서가 아닙니다");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+  await page.reload();
+  await expect(page.locator("#openButton")).toHaveText("열기");
+  await page.click("#languageButton");
+  await expect(page.locator("#openButton")).toHaveText("Open");
   await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "", buffer: Buffer.from("HWP Document File V3.00 \x1a broken") });
   await expect(page.locator("#problemDetails")).toBeVisible();
   await page.setInputFiles("#fileInput", { name: "b.pdf", mimeType: "", buffer: makePdf(["Works"]) });

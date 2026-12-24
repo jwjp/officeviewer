@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectFormat } from "../web/formats.js";
-import { makeDocx, makeEpub, makeHwp, makeOdt, makePdf, makePptx, makeZip } from "./fixtures.mjs";
+import { makeDocx, makeEpub, makeHwp, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeZip } from "./fixtures.mjs";
 
 const ascii = (text) => new Uint8Array(Buffer.from(text, "latin1"));
 
@@ -30,6 +30,12 @@ test("documents are recognized from their content", async () => {
   assert.deepEqual(detectFormat(await makeDocx()), { format: "docx" });
   assert.deepEqual(detectFormat(await makeOdt()), { format: "odt" });
   assert.deepEqual(detectFormat(await makeEpub()), { format: "epub" });
+  assert.deepEqual(detectFormat(await makeOdp()), { format: "odp" });
+  assert.deepEqual(detectFormat(makeRtf()), { format: "rtf" });
+  // Some files have the entry with their type further back.
+  const drawing = "application/vnd.oasis.opendocument.";
+  assert.deepEqual(detectFormat(await makeZip({ "content.xml": "a", mimetype: `${drawing}presentation-template` }, "STORE")), { format: "odp" });
+  assert.deepEqual(detectFormat(await makeZip({ mimetype: `${drawing}graphics` }, "STORE")), { problem: "notYet" });
   assert.deepEqual(detectFormat(await makePptx(["a"])), { format: "pptx" });
   assert.deepEqual(detectFormat(await makeHwp("가")), { format: "hwp" });
   assert.deepEqual(detectFormat(await makeHwp("가", { format: "hwpx" })), { format: "hwpx" });
@@ -46,7 +52,6 @@ test("older and protected Office files get their own explanation", () => {
 
 test("other, damaged and oversized archives are refused", async () => {
   assert.deepEqual(detectFormat(await makeZip({ "xl/workbook.xml": "" })), { problem: "spreadsheet" });
-  assert.deepEqual(detectFormat(ascii("{\\rtf1 text}")), { problem: "notYet" });
   assert.deepEqual(detectFormat(await makeZip({ "META-INF/container.xml": "" })), { format: "epub" });
   assert.deepEqual(detectFormat(await makeZip({ "readme.txt": "" })), { problem: "unknown" });
   const docx = await makeDocx();
