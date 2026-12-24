@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 - unreleased
+## 0.1.2 - 2026-12-24
 
 - Opens ODP presentations, with full-screen presentation, and RTF documents.
 - Draws arrows, custom shapes, gradients and patterns in ODT documents.
