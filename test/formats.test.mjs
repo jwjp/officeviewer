@@ -25,41 +25,48 @@ function ole(names) {
 }
 
 test("documents are recognized from their content", async () => {
-  assert.deepEqual(detectFormat(makePdf(["a"])), { format: "pdf" });
-  assert.deepEqual(detectFormat(ascii(`junk\n%PDF-1.7${" ".repeat(20)}`)), { format: "pdf" });
-  assert.deepEqual(detectFormat(await makeDocx()), { format: "docx" });
-  assert.deepEqual(detectFormat(await makeOdt()), { format: "odt" });
-  assert.deepEqual(detectFormat(await makeEpub()), { format: "epub" });
-  assert.deepEqual(detectFormat(await makeOdp()), { format: "odp" });
-  assert.deepEqual(detectFormat(makeRtf()), { format: "rtf" });
+  assert.deepEqual(await detectFormat(makePdf(["a"])), { format: "pdf" });
+  assert.deepEqual(await detectFormat(ascii(`junk\n%PDF-1.7${" ".repeat(20)}`)), { format: "pdf" });
+  assert.deepEqual(await detectFormat(await makeDocx()), { format: "docx" });
+  assert.deepEqual(await detectFormat(await makeOdt()), { format: "odt" });
+  assert.deepEqual(await detectFormat(await makeEpub()), { format: "epub" });
+  assert.deepEqual(await detectFormat(await makeOdp()), { format: "odp" });
+  assert.deepEqual(await detectFormat(makeRtf()), { format: "rtf" });
   // Some files have the entry with their type further back.
   const drawing = "application/vnd.oasis.opendocument.";
-  assert.deepEqual(detectFormat(await makeZip({ "content.xml": "a", mimetype: `${drawing}presentation-template` }, "STORE")), { format: "odp" });
-  assert.deepEqual(detectFormat(await makeZip({ mimetype: `${drawing}graphics` }, "STORE")), { problem: "notYet" });
-  assert.deepEqual(detectFormat(await makePptx(["a"])), { format: "pptx" });
-  assert.deepEqual(detectFormat(await makeHwp("가")), { format: "hwp" });
-  assert.deepEqual(detectFormat(await makeHwp("가", { format: "hwpx" })), { format: "hwpx" });
-  assert.deepEqual(detectFormat(ascii("HWP Document File V3.00 \x1a")), { format: "hwp" });
+  assert.deepEqual(await detectFormat(await makeZip({ "content.xml": "a", mimetype: `${drawing}presentation-template` }, "STORE")), { format: "odp" });
+  assert.deepEqual(await detectFormat(await makeZip({ mimetype: `${drawing}graphics` }, "STORE")), { problem: "notYet" });
+  // Others were packed again, which compressed that entry.
+  for (const [type, found] of [["text", { format: "odt" }], ["presentation", { format: "odp" }], ["spreadsheet", { problem: "spreadsheet" }]]) {
+    assert.deepEqual(await detectFormat(await makeZip({ "content.xml": "a", mimetype: drawing + type }, "DEFLATE")), found);
+  }
+  const broken = Buffer.from(await makeZip({ mimetype: `${drawing}text` }, "DEFLATE"));
+  broken.fill(0xff, 38, 60);
+  assert.deepEqual(await detectFormat(broken), { problem: "unknown" });
+  assert.deepEqual(await detectFormat(await makePptx(["a"])), { format: "pptx" });
+  assert.deepEqual(await detectFormat(await makeHwp("가")), { format: "hwp" });
+  assert.deepEqual(await detectFormat(await makeHwp("가", { format: "hwpx" })), { format: "hwpx" });
+  assert.deepEqual(await detectFormat(ascii("HWP Document File V3.00 \x1a")), { format: "hwp" });
 });
 
-test("older and protected Office files get their own explanation", () => {
-  assert.deepEqual(detectFormat(ole(["Root Entry", "WordDocument"])), { problem: "legacyDoc" });
-  assert.deepEqual(detectFormat(ole(["Root Entry", "a", "b", "c", "PowerPoint Document"])), { problem: "legacyPpt" });
-  assert.deepEqual(detectFormat(ole(["Root Entry", "EncryptionInfo", "EncryptedPackage"])), { problem: "encryptedOffice" });
-  assert.deepEqual(detectFormat(ole(["Root Entry", "Workbook"])), { problem: "spreadsheet" });
-  assert.deepEqual(detectFormat(ole(["Root Entry"])), { problem: "unknown" });
+test("older and protected Office files get their own explanation", async () => {
+  assert.deepEqual(await detectFormat(ole(["Root Entry", "WordDocument"])), { problem: "legacyDoc" });
+  assert.deepEqual(await detectFormat(ole(["Root Entry", "a", "b", "c", "PowerPoint Document"])), { problem: "legacyPpt" });
+  assert.deepEqual(await detectFormat(ole(["Root Entry", "EncryptionInfo", "EncryptedPackage"])), { problem: "encryptedOffice" });
+  assert.deepEqual(await detectFormat(ole(["Root Entry", "Workbook"])), { problem: "spreadsheet" });
+  assert.deepEqual(await detectFormat(ole(["Root Entry"])), { problem: "unknown" });
 });
 
 test("other, damaged and oversized archives are refused", async () => {
-  assert.deepEqual(detectFormat(await makeZip({ "xl/workbook.xml": "" })), { problem: "spreadsheet" });
-  assert.deepEqual(detectFormat(await makeZip({ "META-INF/container.xml": "" })), { format: "epub" });
-  assert.deepEqual(detectFormat(await makeZip({ "readme.txt": "" })), { problem: "unknown" });
+  assert.deepEqual(await detectFormat(await makeZip({ "xl/workbook.xml": "" })), { problem: "spreadsheet" });
+  assert.deepEqual(await detectFormat(await makeZip({ "META-INF/container.xml": "" })), { format: "epub" });
+  assert.deepEqual(await detectFormat(await makeZip({ "readme.txt": "" })), { problem: "unknown" });
   const docx = await makeDocx();
-  assert.deepEqual(detectFormat(docx.subarray(0, docx.length - 200)), { problem: "damaged" });
+  assert.deepEqual(await detectFormat(docx.subarray(0, docx.length - 200)), { problem: "damaged" });
   const claimed = Buffer.from(await makeZip({ "word/document.xml": "a" }));
   claimed.writeUInt32LE(0xfffffff0, claimed.indexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
-  assert.deepEqual(detectFormat(claimed), { problem: "tooLargeUnpacked" });
+  assert.deepEqual(await detectFormat(claimed), { problem: "tooLargeUnpacked" });
   for (const bytes of ["", "P", "PK", "%PD", "hello"]) {
-    assert.ok(detectFormat(ascii(bytes)).problem, JSON.stringify(bytes));
+    assert.ok((await detectFormat(ascii(bytes))).problem, JSON.stringify(bytes));
   }
 });

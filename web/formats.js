@@ -30,12 +30,29 @@ export function readZipEntries(bytes) {
     const nameLength = view.getUint16(at + 28, true);
     entries.push({
       name: decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength)),
+      method: view.getUint16(at + 10, true),
+      packed: view.getUint32(at + 20, true),
       size: view.getUint32(at + 24, true),
       start: view.getUint32(at + 42, true),
     });
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
   return entries;
+}
+
+/** The text of a very small ZIP entry, or "" when it is missing or cannot be read. */
+async function readSmallEntry(bytes, entry) {
+  if (!entry || entry.packed > 1024 || entry.start + 30 > bytes.length) return "";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const from = entry.start + 30 + view.getUint16(entry.start + 26, true) + view.getUint16(entry.start + 28, true);
+  const data = bytes.slice(from, from + entry.packed);
+  if (entry.method === 0) return new TextDecoder().decode(data);
+  if (entry.method !== 8) return "";
+  try {
+    return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  } catch {
+    return "";
+  }
 }
 
 /** Stream names from the directory of an OLE compound file. */
@@ -71,8 +88,8 @@ export function readOleNames(bytes) {
   return names;
 }
 
-/** Returns { format } for a supported document, otherwise { problem }. */
-export function detectFormat(bytes) {
+/** Resolves to { format } for a supported document, otherwise { problem }. */
+export async function detectFormat(bytes) {
   if (hasPdfHeader(bytes)) return { format: "pdf" };
   if (startsWith(bytes, "HWP Document File")) return { format: "hwp" };
 
@@ -100,9 +117,8 @@ export function detectFormat(bytes) {
     if (has((name) => /^word\/document\d*\.xml$/i.test(name))) return { format: "docx" };
     if (has((name) => /^ppt\/presentation\.xml$/i.test(name))) return { format: "pptx" };
     if (has((name) => name === "META-INF/container.xml")) return { format: "epub" };
-    // An OpenDocument file names its type in an uncompressed entry, usually the first.
-    const { start = 0 } = entries.find((entry) => entry.name === "mimetype") ?? {};
-    const label = new TextDecoder().decode(bytes.subarray(start + 30, start + 140)).replace(/^mimetype[^]*?application/, "application");
+    // This entry should come first and uncompressed, but files that were packed again often differ.
+    const label = await readSmallEntry(bytes, entries.find((entry) => entry.name === "mimetype"));
     if (label.startsWith("application/vnd.oasis.opendocument.")) {
       if (label.includes(".opendocument.text")) return { format: "odt" };
       if (label.includes(".opendocument.presentation")) return { format: "odp" };
