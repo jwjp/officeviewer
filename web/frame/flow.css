@@ -9,13 +9,23 @@
 /* ODT */
 .odt { box-sizing: border-box; overflow: clip; display: flex; flex-direction: column; }
 .odt > article { flex: 1 0 auto; position: relative; }
-.odt p { margin: 0; position: relative; white-space: pre-wrap; overflow-wrap: break-word; line-height: normal; }
-.odt table { border-collapse: collapse; table-layout: fixed; }
-.odt td { padding: 0; }
-.odt .label { display: inline-block; text-indent: 0; }
-.odt .tab { display: inline-block; text-indent: 0; }
-.odt .missing { display: inline-grid; place-items: center; box-sizing: border-box; border: 1px dashed #9aa5ae; color: #5a6772; font: 12px sans-serif; }
 .odt .notes { border-top: 1px solid #000; width: 30%; margin-top: 16px; }
+
+/* RTF */
+.rtf { box-sizing: border-box; overflow: clip; display: flex; flex-direction: column; isolation: isolate; }
+.rtf > article { flex: 1 0 auto; }
+.rtf > footer { display: flex; flex-direction: column; justify-content: end; }
+.rtf p { margin: 0; position: relative; white-space: pre-wrap; overflow-wrap: break-word; line-height: normal; }
+.rtf p.holder { height: 0; font-size: 0; }
+.rtf table { border-collapse: collapse; table-layout: fixed; }
+.rtf td { padding: 0; vertical-align: top; }
+.rtf .tab { display: inline-block; text-indent: 0; }
+.rtf .picture { display: inline-block; overflow: hidden; text-indent: 0; vertical-align: bottom; }
+.rtf .picture img { display: block; max-width: none; }
+.rtf .shape { display: inline-block; box-sizing: border-box; text-indent: 0; }
+.rtf .missing { display: inline-grid; place-items: center; box-sizing: border-box; border: 1px dashed #9aa5ae; color: #5a6772; font: 12px sans-serif; }
+.rtf .note-mark { vertical-align: super; font-size: 65%; line-height: 0; text-decoration: none; }
+.rtf .notes { border-top: 1px solid #000; width: 30%; margin-top: 16px; }
 
 /* EPUB. Low specificity: the book's own styles win. */
 .epub { box-sizing: border-box; contain: layout paint; }

@@ -29,6 +29,9 @@
   !insertmacro OFFICEVIEW_REGISTER "potx"
   !insertmacro OFFICEVIEW_REGISTER "odt"
   !insertmacro OFFICEVIEW_REGISTER "ott"
+  !insertmacro OFFICEVIEW_REGISTER "rtf"
+  !insertmacro OFFICEVIEW_REGISTER "odp"
+  !insertmacro OFFICEVIEW_REGISTER "otp"
   !insertmacro OFFICEVIEW_REGISTER "epub"
   !insertmacro UPDATEFILEASSOC
 !macroend
@@ -46,6 +49,9 @@
   !insertmacro OFFICEVIEW_UNREGISTER "potx"
   !insertmacro OFFICEVIEW_UNREGISTER "odt"
   !insertmacro OFFICEVIEW_UNREGISTER "ott"
+  !insertmacro OFFICEVIEW_UNREGISTER "rtf"
+  !insertmacro OFFICEVIEW_UNREGISTER "odp"
+  !insertmacro OFFICEVIEW_UNREGISTER "otp"
   !insertmacro OFFICEVIEW_UNREGISTER "epub"
   DeleteRegKey SHCTX "Software\Classes\${OFFICEVIEW_PROGID}"
   DeleteRegKey SHCTX "${OFFICEVIEW_APP}"

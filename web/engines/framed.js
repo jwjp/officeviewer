@@ -1,5 +1,5 @@
-// DOCX, ODT, EPUB and PPTX become HTML, so they live in a sandboxed frame with an opaque
-// origin: no access to this page, its storage, the desktop commands or the
+// DOCX, ODT, RTF, EPUB, PPTX and ODP become HTML, so they live in a sandboxed
+// frame with an opaque origin: no access to this page, its storage, the desktop commands or the
 // network. The two sides only exchange messages.
 
 const BOOT_TIMEOUT = 20000;

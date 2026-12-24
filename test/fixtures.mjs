@@ -7,10 +7,10 @@ const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 
-const zip = (files) => {
+const zip = (files, compression = "DEFLATE") => {
   const archive = new JSZip();
   for (const [name, body] of Object.entries(files)) archive.file(name, body);
-  return archive.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  return archive.generateAsync({ type: "nodebuffer", compression });
 };
 const relationships = (items) =>
   `${XML}<Relationships xmlns="${PACKAGE_REL}">${items.map(([id, type, target, mode]) =>
@@ -195,3 +195,59 @@ export function makeEpub({ encrypted = false } = {}) {
 }
 
 export const makeZip = zip;
+
+/** Three slides: a background, a master with a page number, a formula-driven triangle, tall text and links. */
+export function makeOdp() {
+  const names = { office: "office", style: "style", text: "text", draw: "drawing", presentation: "presentation", fo: "xsl-fo-compatible", svg: "svg-compatible" };
+  const ns = `${Object.entries(names).map(([key, name]) => `xmlns:${key}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:xlink="http://www.w3.org/1999/xlink"`;
+  const box = (body, attributes = "", height = 2, top = 2) =>
+    `<draw:frame ${attributes} svg:x="2cm" svg:y="${top}cm" svg:width="12cm" svg:height="${height}cm"><draw:text-box>${body}</draw:text-box></draw:frame>`;
+  const link = (href, text) => `<text:p><text:a xlink:href="${href}">${text}</text:a></text:p>`;
+  const slide = (name, body) => `<draw:page draw:name="${name}" draw:style-name="Look" draw:master-page-name="Main">${body}</draw:page>`;
+  const archive = {
+    mimetype: "application/vnd.oasis.opendocument.presentation",
+    "styles.xml": `<office:document-styles ${ns}><office:automatic-styles>` +
+      '<style:page-layout style:name="L"><style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm"/></style:page-layout></office:automatic-styles>' +
+      '<office:master-styles><style:master-page style:name="Main" style:page-layout-name="L">' +
+      box("<text:p>Click to add a title</text:p>", 'presentation:class="title" presentation:placeholder="true"') +
+      box("<text:p>Slide <text:page-number/></text:p>", 'presentation:class="page-number"', 1, 14) +
+      "</style:master-page></office:master-styles></office:document-styles>",
+    "content.xml": `<office:document-content ${ns}><office:automatic-styles>` +
+      '<style:style style:name="Look" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#003366" presentation:display-page-number="true"/></style:style>' +
+      '<style:style style:name="Shape" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ffcc00" draw:stroke="none"/></style:style>' +
+      '<style:style style:name="Shrink" style:family="graphic"><style:graphic-properties draw:fit-to-size="shrink-to-fit" draw:auto-grow-height="false"/></style:style>' +
+      "</office:automatic-styles><office:body><office:presentation>" +
+      slide("Start", box("<text:p>Opening 발표</text:p>") +
+        '<draw:custom-shape draw:style-name="Shape" svg:x="2cm" svg:y="6cm" svg:width="4cm" svg:height="4cm"><text:p/>' +
+        '<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="non-primitive" draw:modifiers="5400" draw:enhanced-path="M ?f0 0 L 21600 21600 0 21600 Z N"><draw:equation draw:name="f0" draw:formula="$0 "/></draw:enhanced-geometry></draw:custom-shape>' +
+        box(link("https://example.com/odp", "example link"), "", 2, 11)) +
+      slide("Tall", box(Array.from({ length: 20 }, (_, index) => `<text:p>Line ${index + 1}</text:p>`).join(""), 'draw:style-name="Shrink"', 4)) +
+      slide("End", box("<text:p>끝 발표</text:p>") + box(link("#Start", "back to start"), "", 2, 8)) +
+      "</office:presentation></office:body></office:document-content>",
+  };
+  const file = new JSZip();
+  for (const [name, body] of Object.entries(archive)) file.file(name, body, { compression: name === "mimetype" ? "STORE" : "DEFLATE" });
+  return file.generateAsync({ type: "nodebuffer" });
+}
+
+/** Korean in code page 949, a list without written labels, merged and nested cells, a note and two pages. */
+export function makeRtf() {
+  const png = "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082";
+  const row = (cells, body) => `\\trowd\\trgaph108\\trleft0${cells}\n${body}\\row\n`;
+  return Buffer.from([
+    "{\\rtf1\\ansi\\ansicpg949\\uc1\\deff0{\\fonttbl{\\f0\\fnil\\fcharset129 Malgun Gothic;}{\\f1\\fswiss\\fcharset0 Arial;}}",
+    "{\\colortbl;\\red255\\green0\\blue0;}{\\stylesheet{\\s0 Normal;}{\\s1\\outlinelevel0 heading 1;}}",
+    "{\\*\\listtable{\\list{\\listlevel\\levelnfc0\\levelstartat1{\\leveltext\\'02\\'00.;}{\\levelnumbers\\'01;}}\\listid7}}{\\*\\listoverridetable{\\listoverride\\listid7\\listoverridecount0\\ls1}}",
+    "{\\*\\unknown hidden}{\\info{\\title hidden}}\\paperw11906\\paperh16838\\margl1440\\margr1440\\margt1440\\margb1440",
+    "{\\footer\\pard\\plain\\f1 Page {\\field{\\*\\fldinst PAGE}{\\fldrslt 9}} of {\\field{\\*\\fldinst NUMPAGES}{\\fldrslt 9}}\\par}",
+    // One heading in bytes of code page 949, then the same language in Unicode.
+    "\\pard\\plain\\s1\\outlinelevel0\\f0\\fs32\\b \\'c3\\'b9 \\'c1\\'a6\\'b8\\'f1\\par",
+    "\\pard\\plain\\f0\\fs20 \\u45208?\\u45572?\\u50612?\\u51652? {\\b \\'c7\\'d1\\'b1\\'db} \\u47928?\\u51109?{\\super 1{\\footnote\\pard\\plain\\f1 the note}}{\\v hidden}\\par",
+    "\\pard\\plain\\ls1\\ilvl0\\fi-360\\li720\\f1 One\\par Two\\par",
+    row("\\clvmgf\\cellx2000\\cellx4000\\cellx6000", "\\pard\\plain\\intbl\\f1 tall\\cell a\\cell b\\cell"),
+    row("\\clvmrg\\cellx2000\\cellx6000", "\\pard\\plain\\intbl\\f1\\cell wide\\cell"),
+    row("\\cellx6000", "\\pard\\plain\\intbl\\itap2\\f1 inner\\nestcell{\\*\\nesttableprops\\trowd\\cellx2000\\nestrow}{\\nonesttables\\par}\\pard\\plain\\intbl\\itap1\\cell"),
+    `\\pard\\plain{\\pict\\pngblip\\picw1\\pich1\\picwgoal300\\pichgoal300 ${png}}\\par`,
+    '\\page\\pard\\plain\\f1 {\\field{\\*\\fldinst HYPERLINK "https://example.com/rtf"}{\\fldrslt example link}}\\par}',
+  ].join("\n"), "latin1");
+}

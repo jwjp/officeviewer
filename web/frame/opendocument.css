@@ -1,0 +1,18 @@
+/* Text, tables and shapes of ODT and ODP. */
+:is(.odt, .odp) p { margin: 0; position: relative; white-space: pre-wrap; overflow-wrap: break-word; line-height: normal; }
+:is(.odt, .odp) table { border-collapse: collapse; table-layout: fixed; }
+:is(.odt, .odp) td { padding: 0; }
+:is(.odt, .odp) :is(.label, .tab) { display: inline-block; text-indent: 0; }
+:is(.odt, .odp) .missing { display: inline-grid; place-items: center; box-sizing: border-box; border: 1px dashed #9aa5ae; color: #5a6772; font: 12px sans-serif; }
+.shape-text { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; }
+.shape-text > span { flex: none; display: block; }
+.shape-text > .columns { height: 100%; column-fill: auto; }
+.odp .shape-text p:first-child { margin-top: 0 !important; }
+/* Files from PowerPoint add the space after one paragraph to the space before the next. */
+.odp.summed .shape-text > span:not(.columns) { display: flex; flex-direction: column; }
+.shape-text.one-line p { white-space: pre; }
+
+.odp { position: relative; overflow: hidden; color: #000; font-family: sans-serif; }
+.odp .background { position: absolute; inset: 0; }
+.odp ::highlight(find), .odp ::highlight(find-current) { color: #000; }
+.presenting .odp ::highlight(find), .presenting .odp ::highlight(find-current) { background-color: transparent; color: inherit; }

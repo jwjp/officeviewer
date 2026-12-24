@@ -31,6 +31,7 @@ export function readZipEntries(bytes) {
     entries.push({
       name: decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength)),
       size: view.getUint32(at + 24, true),
+      start: view.getUint32(at + 42, true),
     });
     at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
@@ -85,7 +86,7 @@ export function detectFormat(bytes) {
     return { problem: "unknown" };
   }
 
-  if (startsWith(bytes, "{\\rtf")) return { problem: "notYet" };
+  if (startsWith(bytes, "{\\rtf")) return { format: "rtf" };
 
   if (startsWith(bytes, "PK")) {
     const entries = readZipEntries(bytes);
@@ -99,10 +100,12 @@ export function detectFormat(bytes) {
     if (has((name) => /^word\/document\d*\.xml$/i.test(name))) return { format: "docx" };
     if (has((name) => /^ppt\/presentation\.xml$/i.test(name))) return { format: "pptx" };
     if (has((name) => name === "META-INF/container.xml")) return { format: "epub" };
-    // An OpenDocument file names its type in the first, uncompressed entry.
-    const label = new TextDecoder().decode(bytes.subarray(30, 90));
-    if (label.startsWith("mimetypeapplication/vnd.oasis.opendocument.")) {
+    // An OpenDocument file names its type in an uncompressed entry, usually the first.
+    const { start = 0 } = entries.find((entry) => entry.name === "mimetype") ?? {};
+    const label = new TextDecoder().decode(bytes.subarray(start + 30, start + 140)).replace(/^mimetype[^]*?application/, "application");
+    if (label.startsWith("application/vnd.oasis.opendocument.")) {
       if (label.includes(".opendocument.text")) return { format: "odt" };
+      if (label.includes(".opendocument.presentation")) return { format: "odp" };
       return { problem: label.includes(".spreadsheet") ? "spreadsheet" : "notYet" };
     }
     if (has((name) => /^xl\/workbook\./i.test(name))) return { problem: "spreadsheet" };

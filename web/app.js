@@ -5,8 +5,8 @@ import { shortcutOf } from "./shortcuts.js";
 
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
-const FRAMED = ["docx", "odt", "epub", "pptx"];
-const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", odt: "noteOdt", epub: "noteEpub", pptx: "notePptx" };
+const FRAMED = ["docx", "odt", "rtf", "epub", "pptx", "odp"];
+const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", odt: "noteOdt", rtf: "noteRtf", epub: "noteEpub", pptx: "notePptx", odp: "noteOdp" };
 
 let view = null;
 let current = null;
@@ -115,8 +115,8 @@ function showDocument(outline) {
   $("fileName").textContent = current.name;
   $("fileName").title = current.name;
   document.title = `${current.name} - Officeview`;
-  $("presentButton").hidden = current.format !== "pptx";
-  $("pagesButton").hidden = ["docx", "odt", "epub"].includes(current.format);
+  $("presentButton").hidden = !["pptx", "odp"].includes(current.format);
+  $("pagesButton").hidden = ["docx", "odt", "rtf", "epub"].includes(current.format);
   labelPages();
   $("outlineButton").hidden = outline.length === 0;
   $("outline").replaceChildren(...outline.map((entry) => {

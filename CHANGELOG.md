@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 - unreleased
+
+- Opens ODP presentations, with full-screen presentation, and RTF documents.
+- Draws arrows, custom shapes, gradients and patterns in ODT documents.
+- The app starts in English. The button at the top right switches to Korean and is remembered.
+
 ## 0.1.1 - 2026-12-24
 
 - Opens EPUB books, shown by chapter, and ODT documents.

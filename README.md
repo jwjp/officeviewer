@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), OpenDocument (ODT), PowerPoint (PPTX) and EPUB documents. The web version and the Windows app share the same screen. Files are read on your device and never sent anywhere.
+An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), OpenDocument (ODT and ODP), RTF, PowerPoint (PPTX) and EPUB documents. The web version and the Windows app share the same screen. Files are read on your device and never sent anywhere.
 
 [Open the web version](https://jwjp.github.io/officeviewer/)
 
@@ -13,11 +13,13 @@ An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), Op
 | PDF | `.pdf` | Protected files work. Form entry and scripts inside documents are off |
 | Hangul | `.hwp` `.hwpx` | HWP 3.0, 5.0 and HWPX, including protected files. Without the document's fonts, similar ones are used, so line breaks and page count can differ |
 | Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, or are worked out by the app when there are none. Positions and page count can differ from Word |
-| OpenDocument | `.odt` `.ott` | Pages are worked out by the app and footnotes are gathered at the end. Charts and complex shapes may not be shown |
+| OpenDocument text | `.odt` `.ott` | Pages are worked out by the app and footnotes are gathered at the end. Charts may not be shown |
+| Rich text | `.rtf` | Pages are worked out by the app and footnotes are gathered at the end. Vector pictures (WMF, EMF) and equations may not be shown properly |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | Animations and transitions are not played |
+| OpenDocument presentation | `.odp` `.otp` | Animations, transitions, sound and video are not played. Charts may not be shown |
 | E-book | `.epub` | Shown by chapter instead of by page. Scripts inside the book are turned off |
 
-The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files, RTF, ODP, copy-protected (DRM) books, and password-protected Word, PowerPoint or ODT files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
+The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files, copy-protected (DRM) books, and password-protected Word, PowerPoint or OpenDocument files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
 
 When the exact layout matters, such as for a formal submission, check the document in the program that made it.
 
@@ -26,9 +28,9 @@ When the exact layout matters, such as for a formal submission, check the docume
 - Page navigation, fit to width or page, zoom from 10% to 500%
 - Search across the document, ignoring case and spacing
 - Text selection and copying
-- Page previews (PDF, Hangul, PowerPoint) and a table of contents when the document has one
-- Printing, and full-screen presentation for PowerPoint
-- Korean and English, and a dark screen that follows the system
+- Page previews (PDF, Hangul, presentations) and a table of contents when the document has one
+- Printing, and full-screen presentation for PowerPoint and ODP
+- English and Korean, and a dark screen that follows the system
 - Windows app: "Open with" registration and recent documents
 
 Shortcuts: `Ctrl+O` open, `Ctrl+F` find, `F3` and `Shift+F3` next and previous match, `Ctrl+P` print, `Ctrl` with `+`, `-` or `0` for zoom.
@@ -52,7 +54,7 @@ The installer appears in `src-tauri/target/release/bundle/nsis/`. Releases are d
 
 - The type is decided from the content, not the extension.
 - HWP files are read in a separate worker and shown as images, where scripts and network access are off.
-- Word and PowerPoint files are shown in a sandboxed frame with no access to the app, its storage or the network. Pictures and videos linked from outside the file are not loaded.
+- Other files are turned into web pages, which are shown in a sandboxed frame with no access to the app, its storage or the network. Pictures and videos linked from outside the file are not loaded.
 - Only web and email links work, and the address is shown before anything opens.
 - In the Windows app, the page can read only files you chose and recent documents.
 
