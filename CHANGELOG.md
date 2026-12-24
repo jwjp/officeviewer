@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 - unreleased
+
+- Draws charts in DOCX, ODT and ODP documents.
+- Draws WMF and EMF pictures in DOCX, ODT, ODP and RTF documents.
+- Opens ODT and ODP files that start with a byte order mark.
+
 ## 0.1.2 - 2026-12-24
 
 - Opens ODP presentations, with full-screen presentation, and RTF documents.

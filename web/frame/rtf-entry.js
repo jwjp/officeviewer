@@ -1,6 +1,6 @@
 // Draws what rtf-reader.js found as sheets of HTML.
 import { FlowView, settle } from "./flow-view.js";
-import { bitmapFile, pictureInMetafile } from "./metafile.js";
+import { bitmapFile, metafileUrl } from "./metafile.js";
 import { formatNumber } from "./numbering.js";
 import { splitLongPages } from "./paginate.js";
 import { readRtf } from "./rtf-reader.js";
@@ -355,7 +355,8 @@ class Drawer {
   imageOf(picture) {
     const { kind, binary } = picture;
     if (TYPES[kind]) return URL.createObjectURL(new Blob([binary], { type: TYPES[kind] }));
-    const file = kind === "dib" ? bitmapFile(binary) : kind === "wmf" || kind === "emf" ? pictureInMetafile(binary) : null;
+    if (kind === "wmf" || kind === "emf") return metafileUrl(binary);
+    const file = kind === "dib" ? bitmapFile(binary) : null;
     return file && URL.createObjectURL(new Blob([file], { type: "image/bmp" }));
   }
 

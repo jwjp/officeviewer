@@ -1,8 +1,8 @@
 // Reads RTF into sections, paragraphs, tables and runs. Lengths are twips
 // (1/20 pt), as in the file. Drawing the result is up to rtf-entry.js.
 
-const CHARSETS = { 0: 1252, 77: 10000, 128: 932, 129: 949, 134: 936, 136: 950, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256, 186: 1257, 204: 1251, 222: 874, 238: 1250 };
-const ENCODINGS = { 932: "shift_jis", 936: "gbk", 949: "euc-kr", 950: "big5", 866: "ibm866", 874: "windows-874", 10000: "macintosh", 65001: "utf-8" };
+import { CHARSETS, decoderFor } from "./codepages.js";
+
 const DOUBLE_BYTE = new Set([932, 936, 949, 950]);
 const MAX_DEPTH = 1000;
 
@@ -222,9 +222,7 @@ export class RtfReader {
   decode(bytes, page) {
     if (page === 2) return bytes.map((byte) => String.fromCharCode(byte < 0x20 ? byte : 0xf000 + byte)).join("");
     if (!this.decoders.has(page)) {
-      let decoder;
-      try { decoder = new TextDecoder(ENCODINGS[page] ?? `windows-${page}`); } catch { decoder = new TextDecoder("windows-1252"); }
-      this.decoders.set(page, decoder);
+      this.decoders.set(page, decoderFor(page));
     }
     const text = this.decoders.get(page).decode(new Uint8Array(bytes));
     // LibreOffice gives its symbol font a Japanese character set but writes Western bytes.

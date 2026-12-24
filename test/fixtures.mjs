@@ -141,7 +141,7 @@ export async function makeHwp(text, { format = "hwp", password } = {}) {
 }
 
 /** `text` paragraphs, then a numbered heading, list, table, note, tab and page break. */
-export function makeOdt({ text = 0, encrypted = false } = {}) {
+export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
   const names = { office: "office", style: "style", text: "text", table: "table", draw: "drawing", fo: "xsl-fo-compatible", svg: "svg-compatible" };
   const ns = `${Object.entries(names).map(([key, name]) => `xmlns:${key}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:xlink="http://www.w3.org/1999/xlink"`;
   const level = (name, attributes) => `<text:${name} text:level="1" ${attributes}><style:list-level-properties text:min-label-width="0.5cm"/></text:${name}>`;
@@ -165,8 +165,17 @@ export function makeOdt({ text = 0, encrypted = false } = {}) {
       '<text:p><draw:frame text:anchor-type="as-char" svg:width="1cm" svg:height="1cm"><draw:image xlink:href="https://tracker.example/pixel.png"/></draw:frame></text:p>' +
       '<text:p text:style-name="Break">왼쪽<text:tab/>오른쪽</text:p>' +
       '<text:p><text:a xlink:href="https://example.com/odt">example link</text:a></text:p>' +
+      (chart ? '<text:p><draw:frame text:anchor-type="as-char" svg:width="10cm" svg:height="5cm"><draw:object xlink:href="./Object 1"/></draw:frame></text:p>' : "") +
       "</office:text></office:body></office:document-content>",
   };
+  if (chart) {
+    const cell = (value) => (typeof value === "number" ? `<table:table-cell office:value-type="float" office:value="${value}"/>` : `<table:table-cell><text:p>${value}</text:p></table:table-cell>`);
+    archive["Object 1/content.xml"] = `<office:document-content ${ns} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0"><office:automatic-styles>` +
+      '<style:style style:name="s" style:family="chart"><style:graphic-properties draw:fill-color="#12ab34"/></style:style></office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:circle">' +
+      '<chart:title><text:p>Fruit</text:p></chart:title><chart:legend chart:legend-position="end"/><chart:plot-area><chart:axis chart:dimension="x"><chart:categories table:cell-range-address="local-table.$A$2:.$A$3"/></chart:axis>' +
+      '<chart:series chart:values-cell-range-address="local-table.$B$2:.$B$3" chart:label-cell-address="local-table.$B$1"><chart:data-point chart:style-name="s"/><chart:data-point/></chart:series></chart:plot-area>' +
+      `<table:table table:name="local-table">${[["", "Sold"], ["사과", 3], ["배", 1]].map((row) => `<table:table-row>${row.map(cell).join("")}</table:table-row>`).join("")}</table:table></chart:chart></office:chart></office:body></office:document-content>`;
+  }
   const file = new JSZip();
   // The type has to be the first entry and stored as it is.
   for (const [name, body] of Object.entries(archive)) file.file(name, body, { compression: name === "mimetype" ? "STORE" : "DEFLATE" });
@@ -250,4 +259,45 @@ export function makeRtf() {
     `\\pard\\plain{\\pict\\pngblip\\picw1\\pich1\\picwgoal300\\pichgoal300 ${png}}\\par`,
     '\\page\\pard\\plain\\f1 {\\field{\\*\\fldinst HYPERLINK "https://example.com/rtf"}{\\fldrslt example link}}\\par}',
   ].join("\n"), "latin1");
+}
+
+/** A Windows drawing with a red rectangle and a word, 100 by 50 mm. */
+export function makeEmf() {
+  const record = (kind, ...values) => {
+    const body = Buffer.concat(values.map((value) => (Buffer.isBuffer(value) ? value : Buffer.from(Int32Array.of(value).buffer))));
+    const head = Buffer.alloc(8);
+    head.writeUInt32LE(kind, 0);
+    head.writeUInt32LE(body.length + 8, 4);
+    return Buffer.concat([head, body]);
+  };
+  const text = Buffer.from("Drawn", "utf16le");
+  const records = [
+    record(39, 1, 0, 0x0000ff, 0), record(37, 1), record(43, 100, 100, 500, 300),
+    record(84, 0, 0, 1000, 1000, 1, 0, 0, 600, 200, text.length / 2, 76, 0, 0, 0, 0, 0, 0, Buffer.concat([text, Buffer.alloc(2)])),
+    record(14, 0, 0, 20),
+  ];
+  const header = record(1, 0, 0, 1000, 500, 0, 0, 10000, 5000, 0x464d4520, 0x10000, 0, 0, 0, 0, 0, 0, 1000, 1000, 100, 100);
+  return Buffer.concat([header, ...records]);
+}
+
+/** A bar chart with two series in place of a picture, and a Windows drawing. */
+export function makeDrawingDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const cache = (kind, values) => `<c:${kind}><c:${kind === "strRef" ? "strCache" : "numCache"}><c:ptCount val="${values.length}"/>${values.map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join("")}</c:${kind === "strRef" ? "strCache" : "numCache"}></c:${kind}>`;
+  const series = (index, name, values) => `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${cache("strRef", [name])}</c:tx><c:cat>${cache("strRef", ["봄", "여름"])}</c:cat><c:val>${cache("numRef", values)}</c:val></c:ser>`;
+  const frame = (body, uri) => `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="3810000" cy="1905000"/><a:graphic><a:graphicData uri="${uri}">${body}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"], ["/word/charts/chart1.xml", "drawingml.chart"]])
+      .replace("<Override", '<Default Extension="emf" ContentType="image/x-emf"/><Override'),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": relationships([["rId1", "chart", "charts/chart1.xml"], ["rId2", "image", "media/image1.emf"]]),
+    "word/media/image1.emf": makeEmf(),
+    "word/charts/chart1.xml": `${XML}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>` +
+      `<c:title><c:tx><c:rich><a:p><a:r><a:t>계절별 &lt;판매&gt;</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${series(0, "작년", [3, 5])}${series(1, "올해", [4, 8])}` +
+      '<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/><c:majorGridlines/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>',
+    "word/document.xml": `${XML}<w:document xmlns:w="${w}" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +
+      frame('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId1"/>', "http://schemas.openxmlformats.org/drawingml/2006/chart") +
+      frame('<pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3810000" cy="1905000"/></a:xfrm></pic:spPr></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      "</w:body></w:document>",
+  });
 }

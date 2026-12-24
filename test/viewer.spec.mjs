@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { makeDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf } from "./fixtures.mjs";
+import { makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -117,6 +117,36 @@ test("DOCX: a document without saved breaks is split into pages", async ({ page 
     "The end.",
   ]);
   await expect(page.locator("#pageCount")).toHaveText(`/ ${result.count}`);
+});
+
+/** Keeps the text of every SVG picture the frame makes. */
+const keepDrawings = (page) => page.addInitScript(() => {
+  window.drawings = [];
+  window.Blob = class extends Blob {
+    constructor(parts, options) {
+      super(parts, options);
+      if (options?.type === "image/svg+xml") this.text().then((text) => window.drawings.push(text));
+    }
+  };
+});
+const drawingsOf = (page) => frameOf(page).locator("body").evaluate(() => window.drawings.join("\n"));
+
+test("DOCX: charts and Windows drawings become pictures", async ({ page }) => {
+  await keepDrawings(page);
+  await open(page, "drawings.docx", await makeDrawingDocx());
+  const pictures = frameOf(page).locator("section.docx img");
+  await expect(pictures).toHaveCount(2);
+  for (const index of [0, 1]) await expect.poll(() => pictures.nth(index).evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
+  const drawings = await drawingsOf(page);
+  for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<"]) expect(drawings).toContain(text);
+});
+
+test("ODT: charts are drawn from their numbers", async ({ page }) => {
+  await keepDrawings(page);
+  await open(page, "chart.odt", await makeOdt({ chart: true }));
+  await expect.poll(() => drawingsOf(page)).toContain("Fruit");
+  const drawings = await drawingsOf(page);
+  for (const text of ["사과", "배", 'fill="#12ab34"']) expect(drawings).toContain(text);
 });
 
 test("ODT: numbers, tables, notes, footers and page breaks", async ({ page }) => {
