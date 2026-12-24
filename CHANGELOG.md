@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.3 - unreleased
+## 0.1.3 - 2026-12-24
 
 - Draws charts in DOCX, ODT and ODP documents.
 - Draws WMF and EMF pictures in DOCX, ODT, ODP and RTF documents.
