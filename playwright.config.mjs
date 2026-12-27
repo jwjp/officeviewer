@@ -1,12 +1,22 @@
 import { defineConfig } from "@playwright/test";
 
-const port = 4174;
+// The same tests run against web/, which the desktop app uses, and against the built web version.
+const ports = { web: 4174, dist: 4175 };
+const addressOf = (name) => `http://127.0.0.1:${ports[name]}`;
 export default defineConfig({
   testDir: "test",
-  testMatch: "*.spec.mjs",
   fullyParallel: true,
   workers: 4,
   timeout: 45000,
-  use: { baseURL: `http://127.0.0.1:${port}`, channel: process.env.PLAYWRIGHT_CHANNEL || undefined },
-  webServer: { command: "node test/serve-web.mjs", url: `http://127.0.0.1:${port}`, reuseExistingServer: !process.env.CI },
+  use: { channel: process.env.PLAYWRIGHT_CHANNEL || undefined },
+  projects: [
+    { name: "web", testMatch: "viewer.spec.mjs", use: { baseURL: addressOf("web") } },
+    { name: "dist", testMatch: "*.spec.mjs", use: { baseURL: addressOf("dist") } },
+  ],
+  webServer: Object.keys(ports).map((name) => ({
+    command: "node test/serve-web.mjs",
+    env: { ROOT: name, PORT: String(ports[name]) },
+    url: addressOf(name),
+    reuseExistingServer: !process.env.CI,
+  })),
 });

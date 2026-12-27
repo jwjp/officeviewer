@@ -13,7 +13,9 @@
 ::highlight(find-current) { background-color: var(--find-current); color: transparent; }
 .flow ::highlight(find), .flow ::highlight(find-current) { color: #000; }
 
-.frame-body { margin: 0; height: 100vh; overflow: hidden; background: var(--desk); }
+/* The font is for text without one of its own. The default of the browser depends on its language
+   and can even change between two openings, which moves the page breaks. */
+.frame-body { margin: 0; height: 100vh; overflow: hidden; background: var(--desk); font-family: "Times New Roman", "Malgun Gothic", "Apple SD Gothic Neo", serif; }
 #stage { height: 100%; }
 
 .scroller {

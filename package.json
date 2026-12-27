@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "vendor": "node scripts/build-vendor.mjs",
+    "site": "node site/build.mjs",
     "serve": "node test/serve-web.mjs",
     "test": "node --test test/*.test.mjs",
     "test:browser": "playwright test",

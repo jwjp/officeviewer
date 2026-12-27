@@ -1,0 +1,9 @@
+/* The texts below the start screen. Only in the web version. */
+.guide { display: grid; gap: 10px; padding: 32px 8px 16px; }
+.guide h2 { margin-top: 12px; font-size: 16px; }
+.guide ul { margin: 0; padding-left: 20px; }
+.guide li + li { margin-top: 4px; }
+.guide nav { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.guide a { color: var(--accent); }
+.guide a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (display-mode: standalone) { .guide { display: none; } }

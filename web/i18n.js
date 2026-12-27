@@ -1,3 +1,5 @@
+import { followLanguage, pageLanguage } from "./site.js";
+
 const texts = {
   ko: {
     open: "열기", openTitle: "문서 열기 (Ctrl+O)", pages: "쪽", pagesTitle: "쪽 미리보기", outline: "목차",
@@ -77,10 +79,13 @@ export const languages = Object.keys(texts);
 export const textsOf = (language) => texts[language];
 
 const KEY = "officeview.language";
-let language = "en";
+let language;
+let chosen = null;
 try {
-  if (localStorage.getItem(KEY) in texts) language = localStorage.getItem(KEY);
+  if (localStorage.getItem(KEY) in texts) chosen = localStorage.getItem(KEY);
 } catch { /* Storage can be turned off. */ }
+followLanguage(chosen);
+language = pageLanguage ?? chosen ?? "en";
 
 export const t = (key, values = {}) =>
   texts[language][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);

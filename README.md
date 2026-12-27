@@ -4,7 +4,7 @@
 
 An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), OpenDocument (ODT and ODP), RTF, PowerPoint (PPTX) and EPUB documents. The web version and the Windows app share the same screen. Files are read on your device and never sent anywhere.
 
-[Open the web version](https://jwjp.github.io/officeviewer/)
+[Open the web version](https://jiwon.io/officeviewer/)
 
 ## Formats
 
@@ -31,6 +31,7 @@ When the exact layout matters, such as for a formal submission, check the docume
 - Page previews (PDF, Hangul, presentations) and a table of contents when the document has one
 - Printing, and full-screen presentation for PowerPoint and ODP
 - English and Korean, and a dark screen that follows the system
+- Web version: works offline after the first visit (HWP after the first HWP file) and can be installed from the browser menu
 - Windows app: "Open with" registration and recent documents
 
 Shortcuts: `Ctrl+O` open, `Ctrl+F` find, `F3` and `Shift+F3` next and previous match, `Ctrl+P` print, `Ctrl` with `+`, `-` or `0` for zoom.
@@ -66,12 +67,13 @@ Please report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in
 npm ci --ignore-scripts
 npm run vendor        # builds web/vendor from the npm packages
 npm run serve         # http://127.0.0.1:4174
+npm run site          # builds the web version in dist/
 npm test
 npx playwright install chromium
 npm run test:browser
 ```
 
-`web/vendor` is not committed. Run `npm run vendor` again after changing a renderer or `web/frame/`. Set `PLAYWRIGHT_CHANNEL=msedge` to test with an installed Edge. The structure is described in [docs/architecture.md](docs/architecture.md).
+`web/vendor` is not committed. Run `npm run vendor` again after changing a renderer or `web/frame/`, and `npm run site` before the browser tests. Set `PLAYWRIGHT_CHANNEL=msedge` to test with an installed Edge. The structure is described in [docs/architecture.md](docs/architecture.md).
 
 If you attach a document to an issue, remove personal information first.
 

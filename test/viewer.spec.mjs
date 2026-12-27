@@ -119,34 +119,37 @@ test("DOCX: a document without saved breaks is split into pages", async ({ page 
   await expect(page.locator("#pageCount")).toHaveText(`/ ${result.count}`);
 });
 
-/** Keeps the text of every SVG picture the frame makes. */
-const keepDrawings = (page) => page.addInitScript(() => {
-  window.drawings = [];
-  window.Blob = class extends Blob {
-    constructor(parts, options) {
-      super(parts, options);
-      if (options?.type === "image/svg+xml") this.text().then((text) => window.drawings.push(text));
-    }
-  };
-});
-const drawingsOf = (page) => frameOf(page).locator("body").evaluate(() => window.drawings.join("\n"));
-
-test("DOCX: charts and Windows drawings become pictures", async ({ page }) => {
-  await keepDrawings(page);
-  await open(page, "drawings.docx", await makeDrawingDocx());
-  const pictures = frameOf(page).locator("section.docx img");
-  await expect(pictures).toHaveCount(2);
-  for (const index of [0, 1]) await expect.poll(() => pictures.nth(index).evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
-  const drawings = await drawingsOf(page);
-  for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<"]) expect(drawings).toContain(text);
+/** The text of every SVG picture in the document. */
+const drawingsOf = (page) => frameOf(page).locator("body").evaluate(async () => {
+  const urls = [...document.images].map((image) => image.src).filter((url) => url.startsWith("blob:"));
+  return (await Promise.all(urls.map(async (url) => (await fetch(url)).text()))).join("\n");
 });
 
-test("ODT: charts are drawn from their numbers", async ({ page }) => {
-  await keepDrawings(page);
-  await open(page, "chart.odt", await makeOdt({ chart: true }));
-  await expect.poll(() => drawingsOf(page)).toContain("Fruit");
-  const drawings = await drawingsOf(page);
-  for (const text of ["사과", "배", 'fill="#12ab34"']) expect(drawings).toContain(text);
+test.describe("drawings", () => {
+  // Only so that the test can read the pictures. It has no effect on the frames in dist/, where the
+  // same code is checked by size alone.
+  test.use({ bypassCSP: true });
+  const readable = () => test.info().project.name === "web";
+
+  test("DOCX: charts and Windows drawings become pictures", async ({ page }) => {
+    await open(page, "drawings.docx", await makeDrawingDocx());
+    const pictures = frameOf(page).locator("section.docx img");
+    await expect(pictures).toHaveCount(2);
+    for (const index of [0, 1]) await expect.poll(() => pictures.nth(index).evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
+    if (!readable()) return;
+    const drawings = await drawingsOf(page);
+    for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<"]) expect(drawings).toContain(text);
+  });
+
+  test("ODT: charts are drawn from their numbers", async ({ page }) => {
+    await open(page, "chart.odt", await makeOdt({ chart: true }));
+    const pictures = frameOf(page).locator("img");
+    await expect(pictures).toHaveCount(1);
+    await expect.poll(() => pictures.evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
+    if (!readable()) return;
+    const drawings = await drawingsOf(page);
+    for (const text of ["Fruit", "사과", "배", 'fill="#12ab34"']) expect(drawings).toContain(text);
+  });
 });
 
 test("ODT: numbers, tables, notes, footers and page breaks", async ({ page }) => {
@@ -228,16 +231,43 @@ test("EPUB: copy-protected books are explained", async ({ page }) => {
 test("the document frame cannot reach the app or the network", async ({ page }) => {
   await open(page, "sample.docx", await makeDocx());
   await expect(page.locator("#pageCount")).toHaveText("/ 2");
-  const frame = page.frames().find((item) => item.url().endsWith("/frame/docx.html"));
+  const frame = await (await page.locator(".document-frame").elementHandle()).contentFrame();
   expect(await frame.evaluate(async () => {
     const blocked = async (action) => { try { await action(); return false; } catch { return true; } };
+    const script = document.createElement("script");
+    script.textContent = "window.injected = true";
+    document.body.append(script);
     return {
       origin: self.origin,
       parent: await blocked(() => parent.document.title),
       storage: await blocked(() => localStorage.length),
       network: await blocked(() => fetch("/index.html")),
+      script: !window.injected,
     };
-  })).toEqual({ origin: "null", parent: true, storage: true, network: true });
+  })).toEqual({ origin: "null", parent: true, storage: true, network: true, script: true });
+});
+
+test("a frame that stays silent is started again", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (self !== top) return;
+    let first = null;
+    addEventListener("message", (event) => {
+      first ??= event.source;
+      if (event.source === first) event.stopImmediatePropagation();
+    }, true);
+  });
+  await open(page, "sample.docx", await makeDocx());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2", { timeout: 15000 });
+  await expect(page.locator("iframe")).toHaveCount(1);
+});
+
+test("a document opened later is not replaced by an earlier one", async ({ page }) => {
+  await open(page, "first.docx", await makeDocx());
+  await page.setInputFiles("#fileInput", { name: "second.pdf", mimeType: "", buffer: makePdf(["One", "Two", "Three"]) });
+  await expect(page.locator("#pageCount")).toHaveText("/ 3");
+  await page.waitForTimeout(1000);
+  await expect(page.locator("#fileName")).toHaveText("second.pdf");
+  await expect(page.locator("iframe")).toHaveCount(0);
 });
 
 test("PPTX: slides, search, previews and presentation", async ({ page }) => {

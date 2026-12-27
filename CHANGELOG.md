@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+- Web version: works offline, can be installed from the browser, and has a page for each format in English and Korean.
 - Opens ODT and ODP files whose type entry is compressed.
+- Fixes documents that sometimes opened as a single page or with different page breaks, and frames that did not start on a busy computer.
 
 ## 0.1.3 - 2026-12-24
 
