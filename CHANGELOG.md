@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 - 2026-12-28
 
 - Web version: works offline, can be installed from the browser, and has a page for each format in English and Korean.
 - Opens ODT and ODP files whose type entry is compressed.
