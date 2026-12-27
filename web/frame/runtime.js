@@ -4,10 +4,19 @@ import { shortcutOf } from "../shortcuts.js";
 
 const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
 
+/** Scripts can start before the browser gives the frame its size. Everything measured then is wrong. */
+async function sized() {
+  for (let waited = 0; !(innerWidth && innerHeight) && waited < 5000; waited += 10) {
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+}
+
 export function runFrame(open) {
   const send = (event, value) => parent.postMessage({ event, value }, "*");
   const root = document.getElementById("stage");
   let view = null;
+  let booting = 0;
+  let started = false;
 
   const hooks = {
     onPage: (value) => send("page", value),
@@ -19,8 +28,11 @@ export function runFrame(open) {
 
   const commands = {
     async open(buffer) {
-      if (view) return;
+      if (started) return;
+      started = true;
+      clearInterval(booting);
       try {
+        await sized();
         const result = await open(new Uint8Array(buffer), root, hooks);
         view = result.view;
         send("opened", { outline: result.outline ?? [] });
@@ -74,5 +86,8 @@ export function runFrame(open) {
     if (file) send("drop", file);
   });
 
+  // On a busy computer the first message can get lost, or arrive without a source, while the browser
+  // is still setting up the frame. It is repeated until the page answers.
   send("boot");
+  booting = setInterval(() => send("boot"), 200);
 }

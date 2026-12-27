@@ -1,6 +1,6 @@
 # Architecture
 
-Static HTML, CSS and JavaScript in `web/`, wrapped by a small Tauri 2 shell in `src-tauri/`. There is no framework. The only build step is `npm run vendor`, which fills `web/vendor` from pinned npm packages.
+Static HTML, CSS and JavaScript in `web/`, wrapped by a small Tauri 2 shell in `src-tauri/`. There is no framework. `npm run vendor` fills `web/vendor` from pinned npm packages, and `npm run site` builds the web version from `web/`.
 
 ## Opening a document
 
@@ -20,6 +20,16 @@ Static HTML, CSS and JavaScript in `web/`, wrapped by a small Tauri 2 shell in `
 | PPTX | pptx-renderer | sandboxed frame | messages only |
 
 DOCX, ODT, RTF, EPUB, PPTX and ODP become HTML, so they are the risky ones. `engines/framed.js` puts them in an iframe with `sandbox="allow-scripts allow-modals"` and no `allow-same-origin`. The frame has an opaque origin and a policy without network access. `allow-modals` is there for printing. The frame code is bundled as classic scripts because module scripts would need CORS headers from an opaque origin.
+
+## Web version
+
+The desktop app uses `web/` as it is. `site/build.mjs` copies it to `dist/`, which GitHub Pages serves, and adds:
+
+- a page for every format in English and Korean, with texts from `site/pages.mjs`, and a sitemap. `web/site.js` holds the code that only these pages use.
+- a service worker (`site/sw.js`). It keeps the viewer on the first visit. The HWP engine and PDF data (over 30 MB) are kept on first use, or right away once the site is installed as an app. A new version takes over when all tabs are closed. Files are checked against hashes from the build.
+- document frames that are complete in themselves. Service workers do not serve frames with an opaque origin, so `engines/framed.js` reads the file through the page and sets it as `srcdoc`. The page policy then applies to the frame as well, so it lists the hashes of the frame scripts.
+
+The browser tests run against both `web/` and `dist/`.
 
 ## Views
 

@@ -4,7 +4,7 @@
 
 PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT·ODP), RTF, PowerPoint(PPTX), 전자책(EPUB) 문서를 여는 읽기 전용 오픈소스 뷰어입니다. 웹과 Windows 앱이 같은 화면을 사용합니다. 파일은 기기 안에서만 읽고 어디에도 보내지 않습니다.
 
-[웹에서 사용하기](https://jwjp.github.io/officeviewer/)
+[웹에서 사용하기](https://jiwon.io/officeviewer/)
 
 ## 지원 형식
 
@@ -31,6 +31,7 @@ PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT·ODP), RTF, PowerPoint(PPTX
 - 쪽 미리보기(PDF·한글·발표 자료)와 목차(문서에 있을 때)
 - 인쇄, PowerPoint와 ODP 전체 화면 발표
 - 영어·한국어 화면(처음에는 영어), 시스템 설정을 따르는 어두운 화면
+- 웹 버전: 한 번 방문하면 인터넷 없이도 열리고(HWP는 한 번 연 뒤부터), 브라우저 메뉴에서 앱처럼 설치할 수 있음
 - Windows 앱: 연결 프로그램 등록, 최근 문서
 
 단축키: `Ctrl+O` 열기, `Ctrl+F` 찾기, `F3`·`Shift+F3` 다음·이전 결과, `Ctrl+P` 인쇄, `Ctrl` `+` `-` `0` 배율
@@ -66,12 +67,13 @@ npm run desktop:build
 npm ci --ignore-scripts
 npm run vendor        # npm 패키지에서 web/vendor 생성
 npm run serve         # http://127.0.0.1:4174
+npm run site          # dist/에 웹 버전 생성
 npm test
 npx playwright install chromium
 npm run test:browser
 ```
 
-`web/vendor`는 커밋하지 않습니다. 렌더러나 `web/frame/`을 바꾸면 `npm run vendor`를 다시 실행하세요. 설치된 Edge로 테스트하려면 `PLAYWRIGHT_CHANNEL=msedge`를 지정합니다. 구조는 [docs/architecture.md](docs/architecture.md)(영어)에 있습니다.
+`web/vendor`는 커밋하지 않습니다. 렌더러나 `web/frame/`을 바꾸면 `npm run vendor`를, 브라우저 테스트 전에는 `npm run site`를 다시 실행하세요. 설치된 Edge로 테스트하려면 `PLAYWRIGHT_CHANNEL=msedge`를 지정합니다. 구조는 [docs/architecture.md](docs/architecture.md)(영어)에 있습니다.
 
 문제를 알릴 때 문서를 첨부한다면 개인정보를 먼저 지워 주세요.
 

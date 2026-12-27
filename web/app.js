@@ -2,9 +2,11 @@ import { MAX_FILE_BYTES, detectFormat } from "./formats.js";
 import { applyLanguage, switchLanguage, t } from "./i18n.js";
 import { PagedView } from "./paged-view.js";
 import { shortcutOf } from "./shortcuts.js";
+import { openOtherLanguage, startSite } from "./site.js";
 
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
+const TITLE = document.title;
 const FRAMED = ["docx", "odt", "rtf", "epub", "pptx", "odp"];
 const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", odt: "noteOdt", rtf: "noteRtf", epub: "noteEpub", pptx: "notePptx", odp: "noteOdp" };
 
@@ -106,7 +108,7 @@ function closeDocument() {
   $("findInput").value = "";
   $("findCount").textContent = "";
   $("fileName").textContent = "";
-  document.title = "Officeview";
+  document.title = TITLE;
 }
 
 // Screen state
@@ -294,6 +296,7 @@ onClick("outlineButton", ({ currentTarget }) => {
 });
 onClick("languageButton", () => {
   switchLanguage();
+  if (!$("welcome").hidden && openOtherLanguage()) return;
   labelPages();
   if (problem) showProblem(problem);
 });
@@ -366,4 +369,5 @@ applyLanguage();
 if (invoke) checkForUpdate();
 const startup = invoke ? await invoke("startup_document").catch(() => null) : null;
 if (startup) openPath(startup);
-else showWelcome();
+else if (!view) showWelcome();
+startSite(openFile);

@@ -2,6 +2,8 @@
 // frame with an opaque origin: no access to this page, its storage, the desktop commands or the
 // network. The two sides only exchange messages.
 
+import { isSite } from "../site.js";
+
 const BOOT_TIMEOUT = 20000;
 
 export function openFramed(bytes, format, root, hooks) {
@@ -9,7 +11,15 @@ export function openFramed(bytes, format, root, hooks) {
   frame.className = "document-frame";
   frame.title = "Document";
   frame.setAttribute("sandbox", "allow-scripts allow-modals");
-  frame.src = new URL(`../frame/${format}.html`, import.meta.url).href;
+  const address = new URL(`../frame/${format}.html`, import.meta.url).href;
+  // The service worker does not serve frames with an opaque origin, so offline the page has to
+  // read the file. In the web version it is complete in itself (site/build.mjs).
+  const load = async () => {
+    if (!isSite) return void (frame.src = address);
+    const response = await fetch(address);
+    if (!response.ok) throw new Error(`The document frame could not be loaded (${response.status})`);
+    frame.srcdoc = await response.text();
+  };
 
   const send = (command, value) => frame.contentWindow?.postMessage({ command, value }, "*");
   let printing = null;
@@ -46,8 +56,11 @@ export function openFramed(bytes, format, root, hooks) {
   let receive;
   const opened = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("The document frame did not start")), BOOT_TIMEOUT);
+    let started = false;
     const events = {
       boot() {
+        if (started) return;
+        started = true;
         clearTimeout(timer);
         frame.contentWindow.postMessage({ command: "open", value: bytes.buffer }, "*", [bytes.buffer]);
       },
@@ -70,6 +83,7 @@ export function openFramed(bytes, format, root, hooks) {
       if (Object.hasOwn(events, name)) events[name](event.data.value);
     };
     window.addEventListener("message", receive);
+    load().catch((error) => { clearTimeout(timer); reject(error); });
   });
 
   root.replaceChildren(frame);

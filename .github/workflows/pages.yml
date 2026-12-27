@@ -26,12 +26,13 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run vendor
+      - run: npm run site
       - run: npm test
       # Not in the deployment job: a fresh artifact is sometimes not found yet, and running a failed
       # deployment again must not upload a second one.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: web
+          path: dist
 
   deploy:
     needs: build
