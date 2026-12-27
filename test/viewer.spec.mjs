@@ -247,6 +247,29 @@ test("the document frame cannot reach the app or the network", async ({ page }) 
   })).toEqual({ origin: "null", parent: true, storage: true, network: true, script: true });
 });
 
+test("a frame that stays silent is started again", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (self !== top) return;
+    let first = null;
+    addEventListener("message", (event) => {
+      first ??= event.source;
+      if (event.source === first) event.stopImmediatePropagation();
+    }, true);
+  });
+  await open(page, "sample.docx", await makeDocx());
+  await expect(page.locator("#pageCount")).toHaveText("/ 2", { timeout: 15000 });
+  await expect(page.locator("iframe")).toHaveCount(1);
+});
+
+test("a document opened later is not replaced by an earlier one", async ({ page }) => {
+  await open(page, "first.docx", await makeDocx());
+  await page.setInputFiles("#fileInput", { name: "second.pdf", mimeType: "", buffer: makePdf(["One", "Two", "Three"]) });
+  await expect(page.locator("#pageCount")).toHaveText("/ 3");
+  await page.waitForTimeout(1000);
+  await expect(page.locator("#fileName")).toHaveText("second.pdf");
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
 test("PPTX: slides, search, previews and presentation", async ({ page }) => {
   await open(page, "sample.pptx", await makePptx(["Opening 발표", "Middle", "Closing 발표"]));
   await expect(page.locator("#pageCount")).toHaveText("/ 3");

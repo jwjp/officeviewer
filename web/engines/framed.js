@@ -4,24 +4,37 @@
 
 import { isSite } from "../site.js";
 
-const BOOT_TIMEOUT = 20000;
+// How long each attempt waits for the frame to answer. On a busy computer a new frame sometimes
+// stays silent for good, and only a fresh one helps.
+const ATTEMPTS = [5000, 10000, 20000];
 
 export function openFramed(bytes, format, root, hooks) {
-  const frame = document.createElement("iframe");
-  frame.className = "document-frame";
-  frame.title = "Document";
-  frame.setAttribute("sandbox", "allow-scripts allow-modals");
   const address = new URL(`../frame/${format}.html`, import.meta.url).href;
+  let frame = null;
+  // Keeps the place of this document. When it is gone, another document has been opened.
+  let place = document.createElement("div");
+  root.replaceChildren(place);
+
   // The service worker does not serve frames with an opaque origin, so offline the page has to
   // read the file. In the web version it is complete in itself (site/build.mjs).
-  const load = async () => {
-    if (!isSite) return void (frame.src = address);
-    const response = await fetch(address);
-    if (!response.ok) throw new Error(`The document frame could not be loaded (${response.status})`);
-    frame.srcdoc = await response.text();
-  };
+  async function show() {
+    const next = document.createElement("iframe");
+    next.className = "document-frame";
+    next.title = "Document";
+    next.setAttribute("sandbox", "allow-scripts allow-modals");
+    if (isSite) {
+      const response = await fetch(address);
+      if (!response.ok) throw new Error(`The document frame could not be loaded (${response.status})`);
+      next.srcdoc = await response.text();
+    } else {
+      next.src = address;
+    }
+    if (!place.isConnected) throw new Error("Another document was opened");
+    place.replaceWith(next);
+    place = frame = next;
+  }
 
-  const send = (command, value) => frame.contentWindow?.postMessage({ command, value }, "*");
+  const send = (command, value) => frame?.contentWindow?.postMessage({ command, value }, "*");
   let printing = null;
 
   const view = {
@@ -49,14 +62,24 @@ export function openFramed(bytes, format, root, hooks) {
     },
     destroy() {
       window.removeEventListener("message", receive);
-      frame.remove();
+      place.remove();
     },
   };
 
   let receive;
   const opened = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The document frame did not start")), BOOT_TIMEOUT);
+    let timer = 0;
     let started = false;
+    const attempt = (number) => {
+      if (started) return;
+      if (number === ATTEMPTS.length) {
+        reject(new Error("The document frame did not start"));
+        return;
+      }
+      if (number) console.warn("The document frame did not answer and is started again");
+      timer = setTimeout(attempt, ATTEMPTS[number], number + 1);
+      show().catch((error) => { clearTimeout(timer); reject(error); });
+    };
     const events = {
       boot() {
         if (started) return;
@@ -78,15 +101,14 @@ export function openFramed(bytes, format, root, hooks) {
       leave: () => { if (document.fullscreenElement) document.exitFullscreen(); },
     };
     receive = (event) => {
-      if (event.source !== frame.contentWindow) return;
+      if (!frame || event.source !== frame.contentWindow) return;
       const name = event.data?.event;
       if (Object.hasOwn(events, name)) events[name](event.data.value);
     };
     window.addEventListener("message", receive);
-    load().catch((error) => { clearTimeout(timer); reject(error); });
+    attempt(0);
   });
 
-  root.replaceChildren(frame);
   return opened.catch((error) => {
     view.destroy();
     throw error;
