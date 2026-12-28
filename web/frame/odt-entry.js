@@ -6,6 +6,21 @@ import { splitLongPages } from "./paginate.js";
 import { runFrame } from "./runtime.js";
 import { setTabs } from "./tabs.js";
 
+/** Text in columns. LibreOffice writes the gap as space at the sides of each column. */
+function setColumns(article, props) {
+  const columns = props["style:columns"];
+  const count = Math.min(20, Number(columns?.getAttribute("fo:column-count")));
+  if (!(count > 1)) return false;
+  const sides = [...columns.children].filter((child) => child.nodeName === "style:column")
+    .map((child) => (px(child.getAttribute("fo:start-indent")) ?? 0) + (px(child.getAttribute("fo:end-indent")) ?? 0));
+  const gap = px(columns.getAttribute("fo:column-gap")) ?? sides.reduce((sum, side) => sum + side, 0) / (count - 1);
+  article.style.columnCount = count;
+  article.style.columnGap = `${gap}px`;
+  const line = [...columns.children].find((child) => child.nodeName === "style:column-sep");
+  if (line) article.style.columnRule = `${Math.max(1, px(line.getAttribute("style:width")) ?? 1)}px solid ${line.getAttribute("style:color") ?? "#000"}`;
+  return true;
+}
+
 class TextDocument extends Converter {
   floating = [];
 
@@ -22,11 +37,7 @@ class TextDocument extends Converter {
     }
     if (props["fo:background-color"]?.startsWith("#")) style.backgroundColor = props["fo:background-color"];
     const article = make("article");
-    const columns = props["style:columns"];
-    if (Number(columns?.getAttribute("fo:column-count")) > 1) {
-      article.style.columnCount = columns.getAttribute("fo:column-count");
-      article.style.columnGap = columns.getAttribute("fo:column-gap") ?? "";
-    }
+    setColumns(article, props);
     section.append(article);
     this.margins(section, master, 1);
     return section;
@@ -63,11 +74,27 @@ class TextDocument extends Converter {
     let master = this.styles.masters.has("Standard") ? "Standard" : this.styles.masters.keys().next().value;
     let article = null;
     let breakNext = false;
+    let columnNext = false;
     const start = () => {
       const section = this.sheet(master);
       root.append(section);
       article = section.querySelector("article");
+      if (columned.length) band();
     };
+    // Text in other columns than the page gets an article of its own.
+    const columned = [];
+    const band = () => {
+      const plain = make("article");
+      const props = columned.at(-1);
+      if (props) {
+        setColumns(plain, props);
+        if (props["text:dont-balance-text-columns"] !== "true") plain.dataset.balanced = "";
+      } else setColumns(plain, this.layoutOf(article.parentElement.dataset.master).props);
+      if (article.childElementCount) article.after(plain);
+      else article.replaceWith(plain);
+      article = plain;
+    };
+    const isColumned = (props) => Number(props["style:columns"]?.getAttribute("fo:column-count")) > 1;
     const out = {
       get lastBlock() { return article?.lastElementChild; },
       add: (block, { props = {}, master: next } = {}) => {
@@ -75,37 +102,76 @@ class TextDocument extends Converter {
         if (next && this.styles.masters.has(next)) master = next;
         else if (isBreak && article) master = this.following(master);
         if (!article || (isBreak && article.childElementCount)) start();
+        if (props["fo:break-before"] === "column" || columnNext) block.dataset.column = "";
+        columnNext = props["fo:break-after"] === "column";
         article.append(block);
         breakNext = props["fo:break-after"] === "page";
+      },
+      enter: (props) => {
+        if (!isColumned(props)) return;
+        columned.push(props);
+        if (article) band();
+      },
+      leave: (props) => {
+        if (!isColumned(props)) return;
+        columned.pop();
+        if (article) band();
       },
       float: (shape, page) => this.floating.push({ shape, page }),
     };
     this.blocks(this.body, out);
     if (!article) start();
+    if (this.notes.some((note) => note.end) && article.style.columnCount) {
+      const last = make("article");
+      article.after(last);
+      article = last;
+    }
     this.appendNotes(article);
+    for (const empty of root.querySelectorAll("article:empty")) if (empty.parentElement.querySelectorAll(":scope > article").length > 1) empty.remove();
     // Pictures in the notes and headers are found while the sheets are made.
     await Promise.all(this.pictures);
   }
 
   following(master) { return this.styles.masters.get(master)?.getAttribute("style:next-style-name") || master; }
 
+  /** Footnotes go to the bottom of the sheet of their mark, others after the text. */
   appendNotes(article) {
-    if (!this.notes.length) return;
-    const rule = make("div", "notes");
-    rule.dataset.keep = "";
-    article.append(rule);
+    let rule = false;
     // Notes may hold notes, which join the end of the list.
     for (let index = 0; index < this.notes.length; index += 1) {
-      const { id, mark, body } = this.notes[index];
+      const { id, mark, body, end } = this.notes[index];
       const holder = make("div");
       this.blocks(body, this.into(holder));
       const back = make("a");
       back.href = `#${id}-back`;
       back.textContent = `${mark} `;
       const first = holder.firstElementChild;
-      if (first) {
-        first.id = id;
-        first.prepend(back);
+      if (!first) continue;
+      first.id = id;
+      first.prepend(back);
+      const place = end ? null : document.getElementById(`${id}-back`);
+      // A note in a note stays with it.
+      const around = place?.closest("[data-note-for]");
+      if (around) {
+        around.append(...holder.children);
+        continue;
+      }
+      const section = place?.closest("section.sheet > article")?.parentElement;
+      if (section) {
+        let notes = section.querySelector(":scope > [data-notes]");
+        if (!notes) {
+          notes = make("aside");
+          notes.dataset.notes = "";
+          [...section.children].findLast((child) => child.tagName === "ARTICLE").after(notes);
+        }
+        holder.dataset.noteFor = id;
+        notes.append(holder);
+        continue;
+      }
+      if (!rule) {
+        rule = make("div", "notes");
+        rule.dataset.keep = "";
+        article.append(rule);
       }
       article.append(...holder.children);
     }

@@ -10,6 +10,9 @@ const TITLE = document.title;
 const FRAMED = ["docx", "odt", "rtf", "epub", "pptx", "odp"];
 const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", odt: "noteOdt", rtf: "noteRtf", epub: "noteEpub", pptx: "notePptx", odp: "noteOdp" };
 
+// The contents cover the document there. The same width is in app.css.
+const NARROW = matchMedia("(max-width: 600px)");
+
 let view = null;
 let current = null;
 let problem = null;
@@ -108,6 +111,7 @@ function closeDocument() {
   $("findInput").value = "";
   $("findCount").textContent = "";
   $("fileName").textContent = "";
+  $("fileName").hidden = true;
   document.title = TITLE;
 }
 
@@ -117,6 +121,10 @@ function showDocument(outline) {
   $("tools").hidden = false;
   $("fileName").textContent = current.name;
   $("fileName").title = current.name;
+  $("fileName").hidden = false;
+  const frame = $("viewer").querySelector("iframe");
+  if (frame) frame.title = current.name;
+  else $("viewer").querySelector(".scroller").setAttribute("aria-label", current.name);
   document.title = `${current.name} - Officeview`;
   $("presentButton").hidden = !["pptx", "odp"].includes(current.format);
   $("pagesButton").hidden = ["docx", "odt", "rtf", "epub"].includes(current.format);
@@ -127,10 +135,18 @@ function showDocument(outline) {
     button.type = "button";
     button.textContent = entry.title;
     button.style.paddingLeft = `${8 + Math.min(entry.level, 6) * 14}px`;
-    button.addEventListener("click", () => view?.goTo(entry.page));
+    button.addEventListener("click", () => {
+      view?.goTo(entry.page);
+      if (NARROW.matches) toggleOutline(false);
+    });
     return button;
   }));
   view.focus();
+}
+
+function toggleOutline(visible) {
+  $("outline").hidden = !visible;
+  $("outlineButton").setAttribute("aria-pressed", String(visible));
 }
 
 /** Books are counted in chapters. */
@@ -289,11 +305,7 @@ onClick("pagesButton", ({ currentTarget }) => {
   currentTarget.setAttribute("aria-pressed", String(visible));
   view.setSide(visible);
 });
-onClick("outlineButton", ({ currentTarget }) => {
-  const visible = $("outline").hidden;
-  $("outline").hidden = !visible;
-  currentTarget.setAttribute("aria-pressed", String(visible));
-});
+onClick("outlineButton", () => toggleOutline($("outline").hidden));
 onClick("languageButton", () => {
   switchLanguage();
   if (!$("welcome").hidden && openOtherLanguage()) return;

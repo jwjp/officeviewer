@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Shows the equations of DOCX and RTF documents properly, with fractions, roots, sums, matrices and aligned lines.
+- Puts footnotes of ODT and RTF documents at the bottom of their page. DOCX documents without saved page breaks do so too, and their notes are numbered through the document.
+- Fills columns page by page in ODT and DOCX documents.
+- Phones and tablets: two fingers zoom the document, and the toolbar and contents fit small screens.
+- Screen readers: headings, picture descriptions, and names for the document and dialogs.
+- Windows app: opening several documents at once no longer empties the list of recent documents.
+
 ## 0.1.4 - 2026-12-28
 
 - Web version: works offline, can be installed from the browser, and has a page for each format in English and Korean.

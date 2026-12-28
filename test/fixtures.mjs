@@ -301,3 +301,26 @@ export function makeDrawingDocx() {
       "</w:body></w:document>",
   });
 }
+
+/** Equations, footnotes and a stretch in two columns, without saved page breaks. */
+export function makeArticleDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const run = (text) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const line = (text, extra = "") => `<w:p>${run(text)}${extra}</w:p>`;
+  const note = (id) => `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>`;
+  const math = (text) => `<m:r><m:t>${text}</m:t></m:r>`;
+  const page = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>';
+  const list = (name, count) => Array.from({ length: count }, (_, index) => line(`${name} ${index + 1}.`)).join("");
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"], ["/word/footnotes.xml", "wordprocessingml.footnotes"]]),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": relationships([["rId1", "footnotes", "footnotes.xml"]]),
+    "word/footnotes.xml": `${XML}<w:footnotes xmlns:w="${w}"><w:footnote w:id="1">${line("First note")}</w:footnote><w:footnote w:id="2">${line("Second note")}</w:footnote></w:footnotes>`,
+    "word/document.xml": `${XML}<w:document xmlns:w="${w}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>` +
+      `${line("Before ", `<m:oMath><m:f><m:num>${math("a")}</m:num><m:den>${math("b")}</m:den></m:f></m:oMath>${run(" after")}${note(1)}`)}` +
+      `<w:p><m:oMathPara><m:oMath><m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub>${math("i")}</m:sub><m:sup>${math("n")}</m:sup><m:e>${math("i")}</m:e></m:nary></m:oMath></m:oMathPara></w:p>` +
+      `<w:p><w:pPr><w:sectPr>${page}</w:sectPr></w:pPr></w:p>${list("Column", 150)}${line("Noted", note(2))}` +
+      `<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/>${page}<w:cols w:num="2" w:space="720"/></w:sectPr></w:pPr></w:p>${line("The end.")}` +
+      `<w:sectPr><w:type w:val="continuous"/>${page}</w:sectPr></w:body></w:document>`,
+  });
+}

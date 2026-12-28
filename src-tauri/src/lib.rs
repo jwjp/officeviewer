@@ -87,15 +87,21 @@ fn load_recent(store: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Every document has a process of its own, and opening several at once makes
+/// them all write here. They take turns, and readers never see half a file.
 fn remember(store: &Path, path: &Path) -> std::io::Result<()> {
+    if let Some(folder) = store.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let turn = std::fs::File::create(store.with_extension("lock"))?;
+    turn.lock()?;
     let mut paths = load_recent(store);
     paths.retain(|item| item != path);
     paths.insert(0, path.to_path_buf());
     paths.truncate(MAX_RECENT);
-    if let Some(folder) = store.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    std::fs::write(store, serde_json::to_string_pretty(&paths)?)
+    let draft = store.with_extension("new");
+    std::fs::write(&draft, serde_json::to_string_pretty(&paths)?)?;
+    std::fs::rename(draft, store)
 }
 
 fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
@@ -312,6 +318,25 @@ mod tests {
         assert_eq!(load_recent(&store), vec![PathBuf::from("b.hwp")]);
         std::fs::write(&store, "broken").unwrap();
         assert!(load_recent(&store).is_empty());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn documents_opened_together_all_reach_the_recent_list() {
+        let folder = std::env::temp_dir().join(format!("officeview-turns-{}", std::process::id()));
+        let store = folder.join("recent.json");
+        for _ in 0..20 {
+            std::thread::scope(|scope| {
+                for index in 0..MAX_RECENT {
+                    let store = &store;
+                    scope.spawn(move || {
+                        remember(store, Path::new(&format!("{index}.pdf"))).unwrap();
+                    });
+                }
+            });
+            assert_eq!(load_recent(&store).len(), MAX_RECENT);
+            std::fs::remove_file(&store).unwrap();
+        }
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

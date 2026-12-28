@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pageStarts } from "../web/frame/paginate.js";
+import { layoutPages, pageStarts } from "../web/frame/paginate.js";
 
 const stack = (...items) => {
   let top = 0;
@@ -26,4 +26,48 @@ test("a heading moves to the page of its text", () => {
 test("blocks taller than a page get their own page and always end", () => {
   assert.deepEqual(pageStarts(stack(300, 50, 300, 300), 100), [0, 1, 2, 3]);
   assert.deepEqual(pageStarts(stack([60, true], [60, true], [60, true]), 100), [0, 1, 2]);
+});
+
+const parts = (pages) => pages.map((page) => page.map(({ band, columns }) => [band, ...columns.map((column) => column.join("-"))].join(" ")));
+
+test("notes take room on the page of their mark", () => {
+  const blocks = stack(30, 30, 30, 30);
+  assert.deepEqual(parts(layoutPages([{ blocks }], 100)), [["0 0-3"], ["0 3-4"]]);
+  blocks[1].notes = 20;
+  assert.deepEqual(parts(layoutPages([{ blocks }], 100, 10)), [["0 0-2"], ["0 2-4"]]);
+  // The mark moves with its note when both do not fit.
+  blocks[1].notes = 60;
+  assert.deepEqual(parts(layoutPages([{ blocks }], 100, 10)), [["0 0-1"], ["0 1-2"], ["0 2-4"]]);
+});
+
+test("columns fill one after the other and go on on the next page", () => {
+  const blocks = stack(...Array(9).fill(25));
+  assert.deepEqual(parts(layoutPages([{ blocks, columns: 2 }], 100)), [["0 0-4 4-8"], ["0 8-9"]]);
+  assert.deepEqual(parts(layoutPages([{ blocks: stack(50, 25), columns: 1 }, { blocks, columns: 2 }], 100)),
+    [["0 0-2", "1 0-1 1-2"], ["1 2-6 6-9"]]);
+  const broken = stack(10, 10, 10);
+  broken[1].breaks = true;
+  assert.deepEqual(parts(layoutPages([{ blocks: broken, columns: 2 }], 100)), [["0 0-1 1-3"]]);
+});
+
+test("the columns of a section end together", () => {
+  const blocks = stack(...Array(6).fill(10));
+  assert.deepEqual(parts(layoutPages([{ blocks, columns: 2, balanced: true }, { blocks: stack(60) }], 100)), [["0 0-3 3-6", "1 0-1"]]);
+});
+
+test("a layout always ends and keeps every block once", () => {
+  for (const available of [1, 40, 95]) for (const columns of [1, 2, 3]) for (const balanced of [false, true]) {
+    const bands = [stack(30, [20, true], 120, 10), stack(...Array(13).fill([35, true])), stack(5, 300, 5)]
+      .map((blocks) => ({ blocks: blocks.map((block, index) => ({ ...block, notes: index % 3 ? 0 : 25 })), columns, balanced, lead: 7 }));
+    const seen = [[], [], []];
+    for (const page of layoutPages(bands, available, 9)) for (const part of page) for (const [from, to] of part.columns) {
+      assert.ok(to > from);
+      seen[part.band].push([from, to]);
+    }
+    seen.forEach((all, band) => {
+      assert.equal(all[0][0], 0);
+      assert.equal(all.at(-1)[1], bands[band].blocks.length);
+      all.slice(1).forEach(([from], index) => assert.equal(from, all[index][1]));
+    });
+  }
 });

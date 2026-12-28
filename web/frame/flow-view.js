@@ -1,4 +1,5 @@
 import { buildIndex, findMatches, normalizeQuery, paintRanges } from "../find.js";
+import { addPinch } from "../pinch.js";
 
 const GAP = 16;
 const MAX_MATCHES = 5000;
@@ -36,6 +37,9 @@ export class FlowView {
       this.zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
     }, { passive: false });
     new ResizeObserver(() => { if (this.mode !== "custom") this.setZoom(this.mode); }).observe(this.scroller);
+    addPinch(this.scroller, this);
+    // A picture without a description is not worth a mention to a screen reader.
+    for (const image of this.body.querySelectorAll("img:not([alt])")) image.alt = "";
     this.setZoom("width");
     this.report();
   }
@@ -100,6 +104,8 @@ export class FlowView {
       const level = levelOf(paragraph);
       const title = paragraph.textContent.trim();
       if (level === undefined || !title) continue;
+      paragraph.setAttribute("role", "heading");
+      paragraph.setAttribute("aria-level", level + 1);
       entries.push({ title: title.slice(0, 200), level, page: { heading: this.headings.length } });
       this.headings.push(paragraph);
     }

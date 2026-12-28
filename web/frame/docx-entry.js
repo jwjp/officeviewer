@@ -20,11 +20,56 @@ async function hasSavedPages(archive) {
   return (await main?.async("string"))?.includes("lastRenderedPageBreak") ?? false;
 }
 
+/** Puts equations in their places and ties notes to their marks. */
+function fillPlaces(body, { math, alt }) {
+  for (const place of body.querySelectorAll('span[id^="officeview-alt-"]')) {
+    const image = place.nextElementSibling?.querySelector("img");
+    if (image) image.alt = alt.get(place.id) ?? "";
+    place.remove();
+  }
+  for (const place of body.querySelectorAll('span[id^="officeview-math-"]')) {
+    const holder = document.createElement("template");
+    holder.innerHTML = math.get(place.id) ?? "";
+    place.replaceWith(holder.content);
+  }
+  for (const place of body.querySelectorAll('span[id^="officeview-column-"]')) {
+    const paragraph = place.closest("article > *");
+    const range = new Range();
+    if (paragraph) {
+      range.setStartAfter(place);
+      range.setEnd(paragraph, paragraph.childNodes.length);
+      // A break at the end of a paragraph is for the one after it.
+      const next = range.toString().trim() ? paragraph : paragraph.nextElementSibling;
+      if (next) next.dataset.column = "";
+    }
+    place.remove();
+  }
+  let number = 0;
+  for (const section of body.querySelectorAll("section.sheet")) {
+    const list = section.querySelector(":scope > ol");
+    const marks = [...section.querySelectorAll(':scope > article span[id^="officeview-note-"]')];
+    // The renderer leaves out notes the file does not have. Then the order says nothing.
+    if (!marks.length || list?.childElementCount !== marks.length) continue;
+    list.dataset.notes = "";
+    list.start = number + 1;
+    marks.forEach((mark, index) => {
+      number += 1;
+      mark.dataset.note = mark.id;
+      const note = list.children[index];
+      note.dataset.noteFor = mark.id;
+      note.value = number;
+      const sign = mark.nextElementSibling?.querySelector("sup") ?? mark.nextElementSibling;
+      if (/^\d+$/.test(sign?.textContent ?? "")) sign.textContent = String(number);
+    });
+  }
+}
+
 runFrame(async (bytes, root, hooks) => {
   const view = new FlowView(root, hooks);
   const archive = await JSZip.loadAsync(bytes);
   const paged = await hasSavedPages(archive);
-  if (await prepareDocx(archive)) bytes = await archive.generateAsync({ type: "uint8array" });
+  const { changed, math, alt } = await prepareDocx(archive);
+  if (changed) bytes = await archive.generateAsync({ type: "uint8array" });
   const model = await renderAsync(bytes, view.body, view.styles, {
     className: "docx",
     inWrapper: false,
@@ -36,6 +81,7 @@ runFrame(async (bytes, root, hooks) => {
   const levels = headingLevels(model);
   const levelOf = (node) => levels.get([...node.classList].find((name) => levels.has(name)));
   for (const section of view.body.querySelectorAll("section.docx")) section.classList.add("sheet");
+  fillPlaces(view.body, { math, alt });
   await settle(view.body);
   splitLongPages(view.body, {
     isHeading: (node) => levelOf(node) !== undefined,

@@ -13,7 +13,7 @@ const SYMBOLS = { "~": "\u00a0", _: "\u2011", "-": "\u00ad" };
 const SKIPPED = new Set(("info pntxta pntxtb nonshppict shprslt objdata objclass objname annotation atnid atnauthor atntime atndate atnref atnicn atrfstart atrfend atnparent " +
   "themedata colorschememapping latentstyles datastore generator xmlnstbl rsidtbl pgdsctbl wgrffmtfilter userprops filetbl revtbl listpicture " +
   "ftnsep ftnsepc ftncn aftnsep aftnsepc aftncn template passwordhash docvar formfield datafield picprop blipuid bkmkend xe tc tcl rxe txe private do " +
-  "panose falt fontemb fontfile mmathPr mctrlPr mrPr msSubPr msSupPr msSubSupPr mfPr mradPr mdPr mfuncPr mlimLowPr mlimUppPr mmPr meqArrPr maccPr mbarPr mboxPr mborderBoxPr mgroupChrPr mphantPr msPrePr moMathParaPr mdeg " +
+  "panose falt fontemb fontfile mmathPr mctrlPr mmathPict " +
   "levelnumbers listname liststylename background keywords oleclsid htmltag mhtmltag nextfile fchars lchars").split(" "));
 const STORIES = { header: "header", headerl: "headerl", headerr: "headerr", headerf: "headerf", footer: "footer", footerl: "footerl", footerr: "footerr", footerf: "footerf" };
 
@@ -260,6 +260,7 @@ export class RtfReader {
         state.collected.char ??= state.char;
       },
       leveltext: () => { state.listLevel.text += text; },
+      math: () => { state.math.text += text; },
     }[state.dest];
     collect?.();
   }
@@ -312,6 +313,7 @@ export class RtfReader {
       return;
     }
     this.flush();
+    if (state.dest === "math" && this.inMath(word, value)) return;
     if (this.destination(word, value) || this.inTable(word, value) || this.inContext(word, value)) return;
     if (this.formatChar(word, value) || this.formatPara(word, value) || this.formatRow(word, value) || this.formatBorder(word, value) || this.formatSection(word, value)) return;
     // A group that starts with \* and an unknown word is to be ignored.
@@ -413,15 +415,53 @@ export class RtfReader {
       shpinst: () => {}, shppict: () => {}, nesttableprops: () => {}, object: () => {}, result: () => {}, listtext: () => { state.story.labelled = true; }, pntext: () => { state.story.labelled = true; },
       nonesttables: () => { state.dest = "skip"; },
       pn: () => { state.dest = "skip"; },
-      moMath: () => {}, moMathPara: () => {}, mmath: () => {}, mmathPict: () => { state.dest = "skip"; },
-      mden: () => { this.text("/"); }, mrad: () => { this.text("√"); }, msup: () => { this.setChar("shift", "super"); }, msub: () => { this.setChar("shift", "sub"); },
-      mchr: () => { this.collect((sign) => { if (this.state.story) state.story.runs.push({ text: sign, char: state.char }); }); },
+      mmath: () => {},
+      moMathPara: () => { state.mathPara = { name: "oMathPara", text: "", children: [] }; },
+      moMathParaPr: () => { if (state.mathPara) this.mathPart("oMathParaPr", state.mathPara); },
+      moMath: () => {
+        const { story, char, dest, mathPara: own } = state;
+        const math = this.mathPart("oMath", { children: [] });
+        state.end = () => { if (dest === "text" && !char.hidden) story.runs.push({ math, own, char }); };
+      },
       cs: () => { if (state.dest === "stylesheet") state.style = { name: "" }; },
       ts: () => { if (state.dest === "stylesheet") state.style = { name: "" }; },
       ds: () => { if (state.dest === "stylesheet") state.style = { name: "" }; },
     };
     if (!Object.hasOwn(start, word)) return false;
     start[word](value);
+    return true;
+  }
+
+  /** A part of an equation. The names are those of Word files with an "m" before them. */
+  mathPart(name, parent) {
+    const math = { name, text: "", children: [] };
+    parent.children.push(math);
+    Object.assign(this.state, { dest: "math", math });
+    return math;
+  }
+
+  inMath(word, value) {
+    const { state } = this;
+    if (word === "line") {
+      state.math.children.push({ name: "br", text: "", children: [] });
+      return true;
+    }
+    if (!/^m[a-zA-Z]+$/.test(word) || SKIPPED.has(word)) return false;
+    // The look of a run comes as numbers.
+    const set = (name, text) => {
+      const own = state.math.children.find((entry) => entry.name === "rPr");
+      own?.children.push({ name, text, children: [] });
+    };
+    if (word === "mscr") set("scr", ["roman", "script", "fraktur", "double-struck", "sans-serif", "monospace"][value] ?? "roman");
+    else if (word === "msty") set("sty", ["p", "b", "i", "bi"][value] ?? "i");
+    else if (word === "mnor" || word === "mlit") set(word.slice(1), value === 0 ? "0" : "");
+    else {
+      const math = this.mathPart(word.slice(1), state.math);
+      if (word === "mr") {
+        math.children.push({ name: "rPr", text: "", children: [] });
+        math.char = state.char;
+      }
+    }
     return true;
   }
 

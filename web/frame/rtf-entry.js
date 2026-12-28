@@ -1,5 +1,6 @@
 // Draws what rtf-reader.js found as sheets of HTML.
 import { FlowView, settle } from "./flow-view.js";
+import { mathToMarkup } from "./math.js";
 import { bitmapFile, metafileUrl } from "./metafile.js";
 import { formatNumber } from "./numbering.js";
 import { splitLongPages } from "./paginate.js";
@@ -95,6 +96,7 @@ class Drawer {
       mark.id = run.anchor;
       return mark;
     }
+    if (run.math) return this.math(run);
     if (run.shape) return this.shape(run.shape);
     if (run.picture) return this.picture(run.picture);
     if (run.note) return this.note(run);
@@ -114,12 +116,30 @@ class Drawer {
     return span;
   }
 
+  math({ math, own }) {
+    const chars = [];
+    const visit = (node) => {
+      if (node.char) {
+        chars.push(node.char);
+        const color = this.color(node.char.color);
+        node.look = color ? `color: ${color}` : "";
+      }
+      node.children.forEach(visit);
+    };
+    visit(math);
+    const holder = document.createElement("template");
+    const align = own?.children[0]?.children.find((entry) => entry.name === "jc")?.text.trim();
+    holder.innerHTML = mathToMarkup(math, { block: own ? align || "center" : null, size: `${(chars.find((char) => char.size)?.size ?? 24) / 2}pt` });
+    return holder.content.firstElementChild;
+  }
+
   note({ note, char }) {
     const id = `officeview-note-${this.notes.length}`;
     this.notes.push({ id, blocks: note });
     const link = make("a", "note-mark");
     link.href = `#${id}`;
     link.id = `${id}-back`;
+    link.dataset.note = id;
     link.style.color = this.color(char.color) ?? "#000";
     link.textContent = String(this.notes.length);
     return link;
@@ -177,7 +197,7 @@ class Drawer {
     if (line && props.lineMultiple) style.lineHeight = String((Math.abs(line) / 240) * LINE);
     else if (line < 0) style.lineHeight = `${px(-line)}px`;
     else if (line > ((size || (end.size ?? 24)) * 10) * LINE) style.lineHeight = `${px(line)}px`;
-    if (!element.textContent && !element.querySelector("img, .tab, .missing, br, .shape")) element.append(make("br"));
+    if (!element.textContent && !element.querySelector("img, .tab, .missing, br, .shape, math")) element.append(make("br"));
 
     const stops = [...(props.tabs ?? [])].map((tab) => ({ at: px(tab.at - left), type: tab.type, leader: tab.leader ?? "" }));
     // A hanging first line has a stop where the other lines start.
@@ -518,14 +538,11 @@ class Drawer {
       last.remove();
       article = root.lastElementChild.querySelector("article");
     }
-    this.appendNotes(article);
+    this.appendNotes();
   }
 
-  appendNotes(article) {
-    if (!this.notes.length) return;
-    const rule = make("div", "notes");
-    rule.dataset.keep = "";
-    article.append(rule);
+  /** Notes go to the bottom of the sheet of their mark. */
+  appendNotes() {
     // Notes may hold notes, which join the end of the list.
     for (let index = 0; index < this.notes.length; index += 1) {
       const { id, blocks } = this.notes[index];
@@ -535,11 +552,24 @@ class Drawer {
       back.href = `#${id}-back`;
       back.textContent = `${index + 1} `;
       const first = holder.firstElementChild;
-      if (first) {
-        first.id = id;
-        first.prepend(back);
+      if (!first) continue;
+      first.id = id;
+      first.prepend(back);
+      const place = document.getElementById(`${id}-back`);
+      // A note in a note stays with it.
+      const around = place?.closest("[data-note-for]");
+      const section = place?.closest("section.sheet");
+      if (around) around.append(...holder.children);
+      else if (section) {
+        let notes = section.querySelector(":scope > [data-notes]");
+        if (!notes) {
+          notes = make("aside");
+          notes.dataset.notes = "";
+          section.querySelector("article").after(notes);
+        }
+        holder.dataset.noteFor = id;
+        notes.append(holder);
       }
-      article.append(...holder.children);
     }
   }
 

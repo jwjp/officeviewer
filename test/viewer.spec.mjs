@@ -1,5 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf } from "./fixtures.mjs";
+import { makeArticleDocx, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -119,6 +120,95 @@ test("DOCX: a document without saved breaks is split into pages", async ({ page 
   await expect(page.locator("#pageCount")).toHaveText(`/ ${result.count}`);
 });
 
+test("DOCX: equations, footnotes and columns", async ({ page }) => {
+  await open(page, "article.docx", await makeArticleDocx());
+  await expect(page.locator("#tools")).toBeVisible();
+  const frame = frameOf(page);
+  await expect(frame.locator("math")).toHaveCount(2);
+  await expect(frame.locator("math mfrac")).toHaveText("ab");
+  await expect(frame.locator('math[display="block"] munderover')).toHaveText("∑in");
+  const pages = await frame.locator(".flow-body").evaluate((body) => [...body.querySelectorAll("section.sheet")].map((sheet) => ({
+    tall: sheet.offsetHeight - Number.parseFloat(getComputedStyle(sheet).minHeight),
+    columns: [...sheet.querySelectorAll(".column")].map((column) => column.textContent.match(/Column \d+\./g)?.length ?? 0),
+    lines: sheet.textContent.match(/Column \d+\./g) ?? [],
+    notes: [...sheet.querySelectorAll("[data-note-for]")].map((note) => `${note.value} ${note.textContent.trim()}`),
+    marks: [...sheet.querySelectorAll("[data-note]")].map((mark) => mark.nextElementSibling.textContent),
+    end: sheet.textContent.includes("The end."),
+  })));
+  expect(pages.length).toBeGreaterThan(1);
+  expect(pages.every(({ tall }) => tall <= 1)).toBe(true);
+  expect(pages.flatMap(({ lines }) => lines)).toEqual(Array.from({ length: 150 }, (_, index) => `Column ${index + 1}.`));
+  expect(pages[0].notes).toEqual(["1 First note"]);
+  expect(pages[0].marks).toEqual(["1"]);
+  expect(pages.at(-1).notes).toEqual(["2 Second note"]);
+  expect(pages.at(-1).marks).toEqual(["2"]);
+  expect(pages.at(-1).end).toBe(true);
+  // The last page of the stretch has columns of the same height.
+  const last = pages.findLast(({ columns }) => columns.length).columns;
+  expect(Math.abs(last[0] - last[1])).toBeLessThan(3);
+});
+
+test("screens have no accessibility problems", async ({ page }) => {
+  const script = await readFile(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
+  const check = async () => {
+    for (const target of page.frames()) {
+      await target.evaluate(script);
+      const found = await target.evaluate(async (inFrame) => {
+        // The title of the document is outside of its frame.
+        const { violations } = await axe.run(document, { iframes: false, rules: inFrame ? { "page-has-heading-one": { enabled: false } } : {} });
+        return violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(" ")).join(", ")}`);
+      }, target !== page.mainFrame());
+      expect(found).toEqual([]);
+    }
+  };
+  await open(page, "sample.pdf", makePdf(["One", "Two"]));
+  await expect(page.locator(".page canvas").first()).toBeVisible();
+  await page.click("#pagesButton");
+  await check();
+  await page.click("#infoButton");
+  await check();
+  await page.keyboard.press("Escape");
+  await page.setInputFiles("#fileInput", { name: "a.docx", mimeType: "", buffer: await makeDocx() });
+  await expect(page.locator("#outlineButton")).toBeVisible();
+  await expect(frameOf(page).getByRole("heading", { level: 1 })).toHaveText("첫 번째 제목");
+  await page.click("#outlineButton");
+  await check();
+});
+
+test.describe("phones", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true });
+
+  test("two fingers zoom the document and the contents close after a choice", async ({ page }) => {
+    const pinch = (scroller) => scroller.evaluate(async (element) => {
+      const send = (type, apart) => {
+        const touches = apart === null ? [] : [-1, 1].map((side, identifier) =>
+          new Touch({ identifier, target: element, clientX: 195 + side * apart, clientY: 300 }));
+        element.dispatchEvent(new TouchEvent(type, { touches, bubbles: true, cancelable: true }));
+      };
+      send("touchstart", 40);
+      send("touchmove", 60);
+      send("touchmove", 80);
+      await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+      send("touchend", null);
+    });
+    const percent = async () => Number.parseInt(await page.locator("#zoomNow").textContent(), 10);
+    await open(page, "sample.pdf", makePdf(["One", "Two"]));
+    await expect(page.locator(".page canvas").first()).toBeVisible();
+    let before = await percent();
+    await pinch(page.locator(".scroller"));
+    expect(Math.abs(await percent() - before * 2)).toBeLessThanOrEqual(1);
+
+    await page.setInputFiles("#fileInput", { name: "a.docx", mimeType: "", buffer: await makeDocx() });
+    await page.click("#outlineButton");
+    before = await percent();
+    await page.locator("#outline button").first().click();
+    await expect(page.locator("#outline")).toBeHidden();
+    await pinch(frameOf(page).locator(".scroller"));
+    await expect.poll(async () => Math.abs(await percent() - before * 2)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
+});
+
 /** The text of every SVG picture in the document. */
 const drawingsOf = (page) => frameOf(page).locator("body").evaluate(async () => {
   const urls = [...document.images].map((image) => image.src).filter((url) => url.startsWith("blob:"));
@@ -161,7 +251,8 @@ test("ODT: numbers, tables, notes, footers and page breaks", async ({ page }) =>
   await expect(frame.locator("article > p", { hasText: /^나\)둘$/ })).toBeVisible();
   await expect(frame.locator('td[colspan="2"]')).toHaveText("합친 칸");
   await expect(frame.locator("footer")).toHaveText(["Page 1 of 2", "Page 2 of 2"]);
-  await expect(frame.locator("article").last()).toContainText("각주 내용");
+  // On the page of its mark, under the text.
+  await expect(frame.locator("section.sheet").filter({ has: page.locator("[data-note]") }).locator("aside")).toContainText("각주 내용");
   await expect(frame.locator(".missing")).toHaveCount(1);
   // The text after a right tab ends at the tab stop, 10 cm into the line.
   const end = await frame.locator("article > p", { hasText: "오른쪽" }).evaluate((line) => {
@@ -344,7 +435,7 @@ test("RTF: text, tables, notes, pages and links", async ({ page }) => {
   await expect(frame.locator('td[rowspan="2"]')).toHaveText("tall");
   await expect(frame.locator("td table td")).toHaveText("inner");
   await expect(frame.locator("footer")).toHaveText(["Page 1 of 2", "Page 2 of 2"]);
-  await expect(frame.locator("article").last()).toContainText("the note");
+  await expect(frame.locator("section.sheet").filter({ has: page.locator("[data-note]") }).locator("aside")).toContainText("the note");
   expect(await frame.locator("img").evaluate((image) => image.naturalWidth)).toBe(1);
   await expect(frame.locator("body")).not.toContainText("hidden");
 
@@ -380,7 +471,8 @@ test("unsupported and broken files explain themselves", async ({ page }) => {
   await page.click("#languageButton");
   await expect(page.locator("#openButton")).toHaveText("Open");
   await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "", buffer: Buffer.from("HWP Document File V3.00 \x1a broken") });
-  await expect(page.locator("#problemDetails")).toBeVisible();
+  // The HWP engine is large, and here it is loaded for the first time.
+  await expect(page.locator("#problemDetails")).toBeVisible({ timeout: 20000 });
   await page.setInputFiles("#fileInput", { name: "b.pdf", mimeType: "", buffer: makePdf(["Works"]) });
   await expect(page.locator("#pageCount")).toHaveText("/ 1");
   await expect(page.locator("#problem")).toBeHidden();

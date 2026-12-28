@@ -13,8 +13,8 @@ PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT·ODP), RTF, PowerPoint(PPTX
 | PDF | `.pdf` | 암호 문서 지원. 양식 입력과 문서 안의 스크립트는 실행하지 않음 |
 | 한글 | `.hwp` `.hwpx` | HWP 3.0, 5.0, HWPX와 암호 문서 지원. 문서의 글꼴이 기기에 없으면 비슷한 글꼴로 표시되어 줄바꿈과 쪽수가 달라질 수 있음 |
 | Word | `.docx` `.docm` `.dotx` | Word가 저장한 쪽 나눔 표시를 따르고, 표시가 없으면 앱이 계산함. 쪽 위치와 쪽수가 Word와 다를 수 있음 |
-| OpenDocument 문서 | `.odt` `.ott` | 쪽 나눔은 앱이 계산하고 각주는 문서 끝에 모아 표시함 |
-| RTF | `.rtf` | 쪽 나눔은 앱이 계산하고 각주는 문서 끝에 모아 표시함. 수식은 제대로 표시되지 않을 수 있음 |
+| OpenDocument 문서 | `.odt` `.ott` | 쪽 나눔은 앱이 계산함 |
+| RTF | `.rtf` | 쪽 나눔은 앱이 계산하며 다단은 한 단으로 표시함 |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | 애니메이션과 전환 효과는 재생하지 않음 |
 | OpenDocument 발표 자료 | `.odp` `.otp` | 애니메이션과 전환 효과, 소리와 영상은 재생하지 않음 |
 | 전자책 | `.epub` | 쪽 대신 장 단위로 표시함. 책에 포함된 스크립트는 실행하지 않음 |
