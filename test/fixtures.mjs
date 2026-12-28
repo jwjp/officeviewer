@@ -1,6 +1,9 @@
 // Small documents made on the fly, so no third-party files are in the repository.
+import { createCipheriv, createHash, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { deflateRawSync } from "node:zlib";
+import { argon2id } from "@noble/hashes/argon2.js";
 import JSZip from "jszip";
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -323,4 +326,173 @@ export function makeArticleDocx() {
       `<w:p><w:pPr><w:sectPr><w:type w:val="continuous"/>${page}<w:cols w:num="2" w:space="720"/></w:sectPr></w:pPr></w:p>${line("The end.")}` +
       `<w:sectPr><w:type w:val="continuous"/>${page}</w:sectPr></w:body></w:document>`,
   });
+}
+
+/**
+ * A table with a heading row, lines only below its rows, one row longer than a
+ * page and a cell over many rows, then a note longer than a page, and text in
+ * two columns of different widths.
+ */
+export function makeTableDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const line = (text, extra = "") => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r>${extra}</w:p>`;
+  const list = (name, count) => Array.from({ length: count }, (_, index) => line(`${name} ${index + 1}.`)).join("");
+  const border = '<w:tcBorders><w:bottom w:val="single" w:sz="8" w:color="FF0000"/></w:tcBorders>';
+  const cell = (body, extra = "") => `<w:tc><w:tcPr>${extra}${border}</w:tcPr>${body}</w:tc>`;
+  const row = (cells, extra = "") => `<w:tr>${extra && `<w:trPr>${extra}</w:trPr>`}${cells}</w:tr>`;
+  const page = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>';
+  const rows = Array.from({ length: 70 }, (_, index) => row(cell(line(`Row ${index + 1}`)) + cell(line("x"))));
+  const merged = Array.from({ length: 80 }, (_, index) =>
+    row(cell(index ? "<w:p/>" : list("Side", 75), index ? "<w:vMerge/>" : '<w:vMerge w:val="restart"/>') + cell(line(`Part ${index + 1}`))));
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"], ["/word/footnotes.xml", "wordprocessingml.footnotes"]]),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": relationships([["rId1", "footnotes", "footnotes.xml"]]),
+    "word/footnotes.xml": `${XML}<w:footnotes xmlns:w="${w}"><w:footnote w:id="1">${list("Note", 90)}</w:footnote></w:footnotes>`,
+    "word/document.xml": `${XML}<w:document xmlns:w="${w}"><w:body><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>` +
+      `${row(cell(line("Heading")) + cell(line("Second")), "<w:tblHeader/>")}${rows.join("")}${row(cell(list("Long", 100)) + cell(list("Short", 3)))}${merged.join("")}</w:tbl>` +
+      `${line("Noted", '<w:r><w:footnoteReference w:id="1"/></w:r>')}${list("After", 5)}<w:p><w:pPr><w:sectPr>${page}</w:sectPr></w:pPr></w:p>` +
+      `${line("wide words ".repeat(600))}<w:sectPr>${page}<w:cols w:num="2" w:equalWidth="0"><w:col w:w="2500" w:space="500"/><w:col w:w="6026"/></w:cols></w:sectPr></w:body></w:document>`,
+  });
+}
+
+/** An OLE file with these streams. Each needs at least 4096 bytes, as shorter ones are stored in another way. */
+export function makeOle(streams) {
+  const SIZE = 512;
+  const names = Object.keys(streams);
+  const sectorsOf = (bytes) => Math.ceil(bytes.length / SIZE);
+  const used = 1 + names.reduce((sum, name) => sum + sectorsOf(streams[name]), 0);
+  let tables = 1;
+  // The header has room for the places of 109 tables, lists after the content hold the others.
+  const listsFor = (count) => Math.ceil(Math.max(0, count - 109) / 127);
+  while (tables * 128 < used + tables + listsFor(tables)) tables += 1;
+  const lists = Buffer.alloc(listsFor(tables) * SIZE, 0xff);
+  const table = Buffer.alloc(tables * SIZE, 0xff);
+  const directory = Buffer.alloc(SIZE);
+  const entry = (index, name, kind, start, size) => {
+    directory.write(name, index * 128, "utf16le");
+    directory.writeUInt16LE(name.length * 2 + 2, index * 128 + 64);
+    directory[index * 128 + 66] = kind;
+    directory.writeUInt32LE(start, index * 128 + 116);
+    directory.writeUInt32LE(size, index * 128 + 120);
+  };
+  for (let index = 0; index < tables; index += 1) table.writeUInt32LE(0xfffffffd, index * 4);
+  table.writeUInt32LE(0xfffffffe, tables * 4);
+  entry(0, "Root Entry", 5, 0xfffffffe, 0);
+  const bodies = [];
+  let at = tables + 1;
+  names.forEach((name, index) => {
+    const bytes = streams[name];
+    entry(index + 1, name, 2, at, bytes.length);
+    const count = sectorsOf(bytes);
+    for (let step = 0; step < count; step += 1) table.writeUInt32LE(step === count - 1 ? 0xfffffffe : at + step + 1, (at + step) * 4);
+    bodies.push(bytes, Buffer.alloc(count * SIZE - bytes.length));
+    at += count;
+  });
+  const header = Buffer.alloc(SIZE, 0xff);
+  header.fill(0, 0, 76);
+  Buffer.from("d0cf11e0a1b11ae1", "hex").copy(header);
+  header.writeUInt16LE(9, 30);
+  header.writeUInt32LE(tables, 44);
+  header.writeUInt32LE(tables, 48);
+  header.writeUInt32LE(4096, 56);
+  header.writeUInt32LE(0xfffffffe, 60);
+  header.writeUInt32LE(lists.length ? at : 0xfffffffe, 68);
+  for (let index = 0; index < tables; index += 1) {
+    if (index < 109) header.writeUInt32LE(index, 76 + index * 4);
+    else lists.writeUInt32LE(index, Math.floor((index - 109) / 127) * SIZE + ((index - 109) % 127) * 4);
+  }
+  for (let end = SIZE; end <= lists.length; end += SIZE) lists.writeUInt32LE(end === lists.length ? 0xfffffffe : at + end / SIZE, end - 4);
+  return Buffer.concat([header, table, directory, ...bodies, lists]);
+}
+
+const hashOf = (name, ...parts) => createHash(name).update(Buffer.concat(parts)).digest();
+const encrypt = (algorithm, key, iv, bytes) => {
+  const cipher = createCipheriv(algorithm, key, iv).setAutoPadding(false);
+  return Buffer.concat([cipher.update(bytes), cipher.final()]);
+};
+const padded = (bytes, size = 16) => Buffer.concat([bytes, Buffer.alloc((size - (bytes.length % size)) % size)]);
+const uint32 = (...values) => {
+  const out = Buffer.alloc(values.length * 4);
+  values.forEach((value, index) => out.writeUInt32LE(value, index * 4));
+  return out;
+};
+const stretch = (name, salt, password, rounds) => {
+  let value = hashOf(name, salt, Buffer.from(password, "utf16le"));
+  for (let round = 0; round < rounds; round += 1) value = hashOf(name, uint32(round), value);
+  return value;
+};
+
+/** A Word or PowerPoint file protected with a password, as Office 2010 and later ("agile") or 2007 write it. */
+export function lockOffice(bytes, password, { agile = true } = {}) {
+  const size = Buffer.concat([uint32(bytes.length, 0)]);
+  const salt = randomBytes(16);
+  if (!agile) {
+    const base = hashOf("sha1", stretch("sha1", salt, password, 50000), uint32(0));
+    const block = Buffer.alloc(64, 0x36);
+    base.forEach((byte, index) => { block[index] ^= byte; });
+    const key = hashOf("sha1", block).subarray(0, 16);
+    const open = (data) => encrypt("aes-128-ecb", key, null, padded(data));
+    const verifier = randomBytes(16);
+    const name = Buffer.from("Microsoft Enhanced RSA and AES Cryptographic Provider\0", "utf16le");
+    const info = Buffer.concat([Buffer.from([3, 0, 2, 0]), uint32(0x24, 32 + name.length, 0x24, 0, 0x660e, 0x8004, 128, 0x18, 0, 0), name,
+      uint32(16), salt, open(verifier), uint32(20), open(hashOf("sha1", verifier))]);
+    return makeOle({ EncryptionInfo: Buffer.concat([info, Buffer.alloc(4096)]), EncryptedPackage: Buffer.concat([size, open(padded(bytes, 4096))]) });
+  }
+  const rounds = 1000;
+  const base = stretch("sha512", salt, password, rounds);
+  const close = (purpose, data) => encrypt("aes-256-cbc", hashOf("sha512", base, Buffer.from(purpose, "hex")).subarray(0, 32), salt, padded(data)).toString("base64");
+  const [secret, input, bodySalt] = [randomBytes(32), randomBytes(16), randomBytes(16)];
+  const parts = [];
+  for (let at = 0; at < bytes.length; at += 4096) {
+    parts.push(encrypt("aes-256-cbc", secret, hashOf("sha512", bodySalt, uint32(at / 4096)).subarray(0, 16), padded(bytes.subarray(at, at + 4096))));
+  }
+  const look = 'blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512"';
+  const xml = `${XML}<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><keyData saltSize="16" ${look} saltValue="${bodySalt.toString("base64")}"/>` +
+    `<keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="${rounds}" saltSize="16" ${look} saltValue="${salt.toString("base64")}" ` +
+    `encryptedVerifierHashInput="${close("fea7d2763b4b9e79", input)}" encryptedVerifierHashValue="${close("d7aa0f6d3061344e", hashOf("sha512", input))}" encryptedKeyValue="${close("146e0be7abacd0d6", secret)}"/></keyEncryptor></keyEncryptors></encryption>`;
+  return makeOle({ EncryptionInfo: Buffer.concat([Buffer.from([4, 0, 4, 0, 0x40, 0, 0, 0]), Buffer.from(xml.padEnd(4200))]), EncryptedPackage: Buffer.concat([size, ...parts, Buffer.alloc(4096)]) });
+}
+
+/** An OpenDocument file protected with a password, part by part (ODF 1.2) or as a `whole` (LibreOffice 24.2). */
+export async function lockOdf(bytes, password, { whole = false } = {}) {
+  const source = await JSZip.loadAsync(bytes);
+  const start = hashOf("sha256", Buffer.from(password));
+  const salt = randomBytes(16);
+  const type = await source.file("mimetype").async("string");
+  const entry = (name, size, data) => `<manifest:file-entry manifest:full-path="${name}" manifest:media-type="text/xml" manifest:size="${size}">${data}</manifest:file-entry>`;
+  const target = new JSZip();
+  target.file("mimetype", type);
+  let entries = "";
+  if (whole) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", argon2id(start, salt, { t: 3, m: 64, p: 4, dkLen: 32 }), iv);
+    target.file("encrypted-package", Buffer.concat([iv, cipher.update(deflateRawSync(bytes)), cipher.final(), cipher.getAuthTag()]));
+    entries = entry("encrypted-package", bytes.length, `<manifest:encryption-data><manifest:algorithm manifest:algorithm-name="http://www.w3.org/2009/xmlenc11#aes256-gcm" manifest:initialisation-vector="${iv.toString("base64")}"/>` +
+      '<manifest:start-key-generation manifest:start-key-generation-name="http://www.w3.org/2001/04/xmlenc#sha256" manifest:key-size="32"/><manifest:key-derivation manifest:key-derivation-name="urn:org:documentfoundation:names:experimental:office:manifest:argon2id" ' +
+      `loext:argon2-iterations="3" loext:argon2-memory="64" loext:argon2-lanes="4" manifest:salt="${salt.toString("base64")}" manifest:key-size="32"/></manifest:encryption-data>`);
+  } else {
+    const key = pbkdf2Sync(start, salt, 1024, 32, "sha1");
+    for (const file of Object.values(source.files)) {
+      if (file.dir || /^(mimetype|META-INF)/.test(file.name)) continue;
+      const body = await file.async("nodebuffer");
+      const plain = deflateRawSync(body);
+      const iv = randomBytes(16);
+      const fill = 16 - (plain.length % 16);
+      target.file(file.name, encrypt("aes-256-cbc", key, iv, Buffer.concat([plain, Buffer.alloc(fill, fill)])));
+      entries += entry(file.name, body.length, `<manifest:encryption-data manifest:checksum-type="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0#sha256-1k" manifest:checksum="${hashOf("sha256", plain.subarray(0, 1024)).toString("base64")}">` +
+        `<manifest:algorithm manifest:algorithm-name="http://www.w3.org/2001/04/xmlenc#aes256-cbc" manifest:initialisation-vector="${iv.toString("base64")}"/><manifest:start-key-generation manifest:start-key-generation-name="http://www.w3.org/2000/09/xmldsig#sha256" manifest:key-size="32"/>` +
+        `<manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:key-size="32" manifest:iteration-count="1024" manifest:salt="${salt.toString("base64")}"/></manifest:encryption-data>`);
+    }
+  }
+  target.file("META-INF/manifest.xml", `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="${type}"/>${entries}</manifest:manifest>`);
+  return target.generateAsync({ type: "nodebuffer" });
+}
+
+/** Two sections on one page: plain text, then two columns of different widths with a break between them. */
+export function makeColumnRtf() {
+  return Buffer.from(["{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\paperw11906\\paperh16838\\margl1440\\margr1440\\margt1440\\margb1440",
+    "\\sectd\\pard\\f0\\fs20 Above\\par\\sect",
+    "\\sectd\\sbknone\\cols2\\linebetcol\\colno1\\colw2500\\colsr500\\colno2\\colw6026\\pard Left\\par\\column Right\\par\\sect",
+    "\\sectd\\sbknone\\pard Below\\par}"].join("\n"), "latin1");
 }

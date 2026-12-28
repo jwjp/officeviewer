@@ -14,12 +14,12 @@ An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), Op
 | Hangul | `.hwp` `.hwpx` | HWP 3.0, 5.0 and HWPX, including protected files. Without the document's fonts, similar ones are used, so line breaks and page count can differ |
 | Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, or are worked out by the app when there are none. Positions and page count can differ from Word |
 | OpenDocument text | `.odt` `.ott` | Pages are worked out by the app |
-| Rich text | `.rtf` | Pages are worked out by the app, and columns are shown as one |
+| Rich text | `.rtf` | Pages are worked out by the app |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | Animations and transitions are not played |
 | OpenDocument presentation | `.odp` `.otp` | Animations, transitions, sound and video are not played |
 | E-book | `.epub` | Shown by chapter instead of by page. Scripts inside the book are turned off |
 
-The size limit is 200 MB. Macros never run. Older `.doc` and `.ppt` files, copy-protected (DRM) books, and password-protected Word, PowerPoint or OpenDocument files are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
+The size limit is 200 MB. Macros never run. PDF, HWP, Word, PowerPoint and OpenDocument files with a password open when you enter it. Older `.doc` and `.ppt` files, copy-protected (DRM) books, and Office files under rights management (IRM) are not supported; the app says so when you open one. For spreadsheets, use [Sheetview](https://github.com/jwjp/sheetviewer).
 
 When the exact layout matters, such as for a formal submission, check the document in the program that made it.
 
@@ -86,5 +86,6 @@ Officeview is [MIT](LICENSE) licensed. Rendering is possible thanks to:
 - [docx-preview](https://github.com/VolodymyrBaydalka/docxjs) (Apache-2.0)
 - [pptx-renderer](https://github.com/aiden0z/pptx-renderer) (Apache-2.0)
 - [JSZip](https://github.com/Stuk/jszip) (MIT)
+- [noble-ciphers](https://github.com/paulmillr/noble-ciphers) and [noble-hashes](https://github.com/paulmillr/noble-hashes) (MIT)
 
 Their license texts are included in the built `web/vendor`. Officeview is not affiliated with Hancom, Microsoft or Adobe.

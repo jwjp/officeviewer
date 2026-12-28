@@ -556,6 +556,8 @@ export class Converter {
       const rowProps = this.styles.props(this.styles.chain("table-row", source.getAttribute("table:style-name")), "table-row");
       const height = rowProps["style:row-height"] ?? rowProps["style:min-row-height"];
       if (height) row.style.height = height;
+      if (source.parentElement.nodeName === "table:table-header-rows") row.dataset.heading = "";
+      if (rowProps["fo:keep-together"] === "always") row.dataset.whole = "";
       if (rowProps["fo:background-color"]) row.style.backgroundColor = rowProps["fo:background-color"];
       let column = 0;
       for (const cell of kids(source)) {

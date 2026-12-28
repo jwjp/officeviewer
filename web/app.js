@@ -35,13 +35,20 @@ async function openDocument(name, read) {
   closeDocument();
   showBusy(t("loading"));
   try {
-    const bytes = await read();
+    let bytes = await read();
     if (token !== openToken) return;
     if (bytes.length > MAX_FILE_BYTES) throw new Problem("tooLarge");
-    const found = await detectFormat(bytes);
-    if (token !== openToken) return;
-    if (found.problem) throw new Problem(found.problem);
     const size = bytes.length;
+    let found = await detectFormat(bytes);
+    if (token !== openToken) return;
+    if (found.locked) {
+      const { unlock } = await import("./engines/unlock.js");
+      bytes = await unlock(bytes, found.locked, askPassword);
+      if (token !== openToken) return;
+      found = await detectFormat(bytes);
+      if (token !== openToken) return;
+    }
+    if (!found.format) throw new Problem(found.problem ?? "encryptedOffice");
     if (found.format.startsWith("hwp")) showBusy(t("loadingHwp"));
     $("viewer").hidden = false;
     $("welcome").hidden = true;

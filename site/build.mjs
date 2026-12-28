@@ -22,6 +22,8 @@ function replaceOnce(text, search, value) {
 
 await rm(dist, { recursive: true, force: true });
 await cp(join(root, "web"), dist, { recursive: true });
+// Bundled in vendor/unlock.js.
+await rm(join(dist, "unlock"), { recursive: true });
 for (const name of ["site.css", "manifest.webmanifest", "og-en.png", "og-ko.png", "icon-192.png", "icon-512.png"]) {
   await cp(join(root, "site", name), join(dist, name));
 }

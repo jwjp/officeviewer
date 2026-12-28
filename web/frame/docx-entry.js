@@ -20,8 +20,18 @@ async function hasSavedPages(archive) {
   return (await main?.async("string"))?.includes("lastRenderedPageBreak") ?? false;
 }
 
-/** Puts equations in their places and ties notes to their marks. */
-function fillPlaces(body, { math, alt }) {
+/** Puts equations in their places, ties notes to their marks and gives rows and columns their settings. */
+function fillPlaces(body, { math, alt, widths }) {
+  for (const place of body.querySelectorAll('span[id^="officeview-head-"], span[id^="officeview-whole-"]')) {
+    const row = place.closest("tr");
+    if (row) row.dataset[place.id.includes("-head-") ? "heading" : "whole"] = "";
+    place.remove();
+  }
+  for (const place of body.querySelectorAll('span[id^="officeview-widths-"]')) {
+    const article = place.closest("section > article");
+    if (article) article.dataset.widths = widths.get(place.id);
+    place.remove();
+  }
   for (const place of body.querySelectorAll('span[id^="officeview-alt-"]')) {
     const image = place.nextElementSibling?.querySelector("img");
     if (image) image.alt = alt.get(place.id) ?? "";
@@ -68,7 +78,7 @@ runFrame(async (bytes, root, hooks) => {
   const view = new FlowView(root, hooks);
   const archive = await JSZip.loadAsync(bytes);
   const paged = await hasSavedPages(archive);
-  const { changed, math, alt } = await prepareDocx(archive);
+  const { changed, math, alt, widths } = await prepareDocx(archive);
   if (changed) bytes = await archive.generateAsync({ type: "uint8array" });
   const model = await renderAsync(bytes, view.body, view.styles, {
     className: "docx",
@@ -81,7 +91,7 @@ runFrame(async (bytes, root, hooks) => {
   const levels = headingLevels(model);
   const levelOf = (node) => levels.get([...node.classList].find((name) => levels.has(name)));
   for (const section of view.body.querySelectorAll("section.docx")) section.classList.add("sheet");
-  fillPlaces(view.body, { math, alt });
+  fillPlaces(view.body, { math, alt, widths });
   await settle(view.body);
   splitLongPages(view.body, {
     isHeading: (node) => levelOf(node) !== undefined,

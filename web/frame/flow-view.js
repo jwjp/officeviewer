@@ -116,7 +116,8 @@ export class FlowView {
     if (!this.index) {
       const walker = document.createTreeWalker(this.body, NodeFilter.SHOW_TEXT);
       this.nodes = [];
-      while (walker.nextNode()) this.nodes.push(walker.currentNode);
+      // Heading rows shown again on later pages are found once.
+      while (walker.nextNode()) if (!walker.currentNode.parentElement.closest(".repeated")) this.nodes.push(walker.currentNode);
       const block = (node) => node?.parentElement.closest(BLOCKS);
       this.index = buildIndex(this.nodes.map((node, at) => ({
         str: node.data,

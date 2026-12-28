@@ -52,7 +52,7 @@ test("documents are recognized from their content", async () => {
 test("older and protected Office files get their own explanation", async () => {
   assert.deepEqual(await detectFormat(ole(["Root Entry", "WordDocument"])), { problem: "legacyDoc" });
   assert.deepEqual(await detectFormat(ole(["Root Entry", "a", "b", "c", "PowerPoint Document"])), { problem: "legacyPpt" });
-  assert.deepEqual(await detectFormat(ole(["Root Entry", "EncryptionInfo", "EncryptedPackage"])), { problem: "encryptedOffice" });
+  assert.deepEqual(await detectFormat(ole(["Root Entry", "EncryptionInfo", "EncryptedPackage"])), { locked: "office" });
   assert.deepEqual(await detectFormat(ole(["Root Entry", "Workbook"])), { problem: "spreadsheet" });
   assert.deepEqual(await detectFormat(ole(["Root Entry"])), { problem: "unknown" });
 });

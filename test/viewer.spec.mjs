@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { makeArticleDocx, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf } from "./fixtures.mjs";
+import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeTableDocx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -148,6 +148,73 @@ test("DOCX: equations, footnotes and columns", async ({ page }) => {
   expect(Math.abs(last[0] - last[1])).toBeLessThan(3);
 });
 
+test("DOCX: long tables, rows, notes and uneven columns go over pages", async ({ page }) => {
+  await open(page, "table.docx", await makeTableDocx());
+  await expect(page.locator("#pageCount")).toHaveText(/\/ \d+$/, { timeout: 20000 });
+  const found = await frameOf(page).locator(".flow-body").evaluate((body) => {
+    const sheets = [...body.querySelectorAll("section.sheet")];
+    const shown = body.cloneNode(true);
+    for (const row of shown.querySelectorAll(".repeated")) row.remove();
+    const numbers = (name) => [...shown.textContent.matchAll(new RegExp(`${name} (\\d+)`, "g"))].map((match) => Number(match[1]));
+    const tables = [...body.querySelectorAll("table")];
+    const edge = (row, side) => getComputedStyle(row.cells[row.cells.length - 1])[`border${side}Color`];
+    return {
+      text: ["Row", "Long", "Short", "Side", "Part", "Note", "After"].map((name) => [name, numbers(name)]),
+      headings: tables.map((table) => table.rows[0].textContent),
+      cells: tables.every((table) => [...table.rows].every((row) => [...row.cells].filter((cell) => cell.style.display !== "none").length <= 2)),
+      tops: tables.slice(1).map((table) => edge(table.rows[1], "Top")),
+      bottoms: tables.map((table) => edge(table.rows[table.rows.length - 1], "Bottom")),
+      tooTall: sheets.filter((sheet) => sheet.offsetHeight > parseFloat(getComputedStyle(sheet).minHeight) + 2).length,
+      columns: [...sheets.at(-2).querySelectorAll(".column")].map((column) => Math.round(column.offsetWidth)),
+      words: body.textContent.match(/wide words/g).length,
+      ids: [...body.querySelectorAll("[id]")].map((element) => element.id).filter((id, index, all) => all.indexOf(id) !== index),
+    };
+  });
+  const upTo = (count) => Array.from({ length: count }, (_, index) => index + 1);
+  expect(found.text).toEqual([["Row", upTo(70)], ["Long", upTo(100)], ["Short", upTo(3)], ["Side", expect.any(Array)], ["Part", upTo(80)], ["Note", upTo(90)], ["After", upTo(5)]]);
+  expect(found.text[3][1].toSorted((a, b) => a - b)).toEqual(upTo(75));
+  expect(found.headings.length).toBeGreaterThan(4);
+  expect(new Set(found.headings)).toEqual(new Set(["HeadingSecond"]));
+  expect(found.cells).toBe(true);
+  expect(new Set([...found.tops, ...found.bottoms])).toEqual(new Set(["rgb(255, 0, 0)"]));
+  expect(found).toMatchObject({ tooTall: 0, words: 600, ids: [], columns: [167, expect.any(Number)] });
+  await page.fill("#findInput", "Heading");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
+});
+
+for (const [name, make] of [
+  ["secret.docx", async () => lockOffice(await makeDocx(), "맞는 암호")],
+  ["secret.pptx", async () => lockOffice(await makePptx(["One", "Two"]), "맞는 암호", { agile: false })],
+  ["secret.odt", async () => lockOdf(await makeOdt(), "맞는 암호", { whole: true })],
+  ["secret.odp", async () => lockOdf(await makeOdp(), "맞는 암호")],
+]) {
+  test(`${name.slice(-4).toUpperCase()}: a protected document opens with its password`, async ({ page }) => {
+    await open(page, name, await make());
+    await expect(page.locator("#passwordDialog")).toBeVisible();
+    await page.fill("#passwordInput", "틀린 암호");
+    await page.press("#passwordInput", "Enter");
+    await expect(page.locator("#passwordWrong")).toBeVisible();
+    await page.fill("#passwordInput", "맞는 암호");
+    await page.press("#passwordInput", "Enter");
+    await expect(page.locator("#pageCount")).toHaveText(/\/ [2-3]$/);
+    await expect(page.locator("#passwordInput")).toHaveValue("");
+    await page.setInputFiles("#fileInput", { name, mimeType: "", buffer: await make() });
+    await expect(page.locator("#passwordDialog")).toBeVisible();
+    await page.click("#passwordCancel");
+    await expect(page.locator("#welcome")).toBeVisible();
+  });
+}
+
+test("RTF: columns of different widths on a page with other text", async ({ page }) => {
+  await open(page, "columns.rtf", makeColumnRtf());
+  await expect(page.locator("#pageCount")).toHaveText("/ 1");
+  const found = await frameOf(page).locator("section.sheet").evaluate((sheet) => ({
+    bands: [...sheet.querySelectorAll(":scope > article")].map((article) => article.textContent),
+    columns: [...sheet.querySelectorAll(".column")].map((column) => [column.textContent, column.querySelector("p").offsetWidth]),
+  }));
+  expect(found).toEqual({ bands: ["Above", "LeftRight", "Below"], columns: [["Left", 167], ["Right", 401]] });
+});
+
 test("screens have no accessibility problems", async ({ page }) => {
   const script = await readFile(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
   const check = async () => {
@@ -276,7 +343,7 @@ test("ODT: long text is split into pages and protected files are explained", asy
   const text = await frameOf(page).locator(".flow-body").evaluate((body) => body.textContent.match(/Paragraph \d+\./g));
   expect(text).toEqual(Array.from({ length: 150 }, (_, index) => `Paragraph ${index + 1}.`));
   await page.setInputFiles("#fileInput", { name: "secret.odt", mimeType: "", buffer: await makeOdt({ encrypted: true }) });
-  await expect(page.locator("#problemText")).toContainText("Password-protected");
+  await expect(page.locator("#problemText")).toContainText("This kind of protection");
 });
 
 test("EPUB: chapters keep their own styles and links stay inside the book", async ({ page }) => {

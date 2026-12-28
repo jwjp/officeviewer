@@ -28,7 +28,7 @@ test("blocks taller than a page get their own page and always end", () => {
   assert.deepEqual(pageStarts(stack([60, true], [60, true], [60, true]), 100), [0, 1, 2]);
 });
 
-const parts = (pages) => pages.map((page) => page.map(({ band, columns }) => [band, ...columns.map((column) => column.join("-"))].join(" ")));
+const parts = (pages) => pages.map((page) => page.parts.map(({ band, columns }) => [band, ...columns.map((column) => column.join("-"))].join(" ")));
 
 test("notes take room on the page of their mark", () => {
   const blocks = stack(30, 30, 30, 30);
@@ -60,7 +60,7 @@ test("a layout always ends and keeps every block once", () => {
     const bands = [stack(30, [20, true], 120, 10), stack(...Array(13).fill([35, true])), stack(5, 300, 5)]
       .map((blocks) => ({ blocks: blocks.map((block, index) => ({ ...block, notes: index % 3 ? 0 : 25 })), columns, balanced, lead: 7 }));
     const seen = [[], [], []];
-    for (const page of layoutPages(bands, available, 9)) for (const part of page) for (const [from, to] of part.columns) {
+    for (const page of layoutPages(bands, available, 9)) for (const part of page.parts) for (const [from, to] of part.columns) {
       assert.ok(to > from);
       seen[part.band].push([from, to]);
     }
@@ -70,4 +70,29 @@ test("a layout always ends and keeps every block once", () => {
       all.slice(1).forEach(([from], index) => assert.equal(from, all[index][1]));
     });
   }
+});
+
+test("a repeated heading takes room on every page", () => {
+  const blocks = stack(20, 30, 30, 30, 30).map((block, index) => (index ? { ...block, head: 20 } : block));
+  assert.deepEqual(parts(layoutPages([{ blocks }], 100)), [["0 0-3"], ["0 3-5"]]);
+  assert.deepEqual(pageStarts(blocks, 75), [0, 2, 3, 4]);
+});
+
+test("a long note starts on the page of its mark and goes on on the next ones", () => {
+  const blocks = stack(30, 30, 30);
+  Object.assign(blocks[0], { notes: 200, least: 20, marks: [{ id: "a", units: Array(20).fill(10) }] });
+  const pages = layoutPages([{ blocks }], 100, 10);
+  assert.deepEqual(pages[0], { parts: [{ band: 0, columns: [[0, 1]] }], notes: [{ id: "a", from: 0, to: 6 }] });
+  // Later pages keep room for text.
+  assert.deepEqual(pages[1].notes, [{ id: "a", from: 6, to: 12 }]);
+  assert.deepEqual(pages.flatMap((page) => page.notes).at(-1).to, 20);
+  assert.deepEqual(pages.flatMap((page) => page.parts).at(-1).columns, [[2, 3]]);
+});
+
+test("columns of different widths go on at the same word", () => {
+  // The same 12 words: two in a line of the first column, four in one of the second.
+  const lines = (count, words) => stack(...Array(count).fill(10)).map((block, index) => ({ ...block, order: 1, offset: index * words }));
+  const sets = [lines(6, 2), lines(3, 4)];
+  assert.deepEqual(parts(layoutPages([{ blocks: sets[0], sets, columns: 2 }], 20)), [["0 0-2 1-3"]]);
+  assert.deepEqual(parts(layoutPages([{ blocks: sets[0], sets, columns: 2 }], 10)), [["0 0-1 0-1"], ["0 2-3 1-2"], ["0 4-5 2-3"]]);
 });

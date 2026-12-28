@@ -12,6 +12,7 @@
 .flow-body math[style*="text-align: left"] { margin-left: 0; width: fit-content; }
 .flow-body math[style*="text-align: right"] { margin-right: 0; margin-left: auto; width: fit-content; }
 .flow-body :is(aside, ol)[data-notes] { flex: none; }
+.flow-body li.continued { list-style: none; }
 .flow-body aside[data-notes] { padding-top: 8px; }
 .flow-body aside[data-notes]::before { content: ""; display: block; width: 25%; border-top: 1px solid #000; margin-bottom: 6px; }
 
@@ -23,7 +24,8 @@
 
 /* RTF */
 .rtf { box-sizing: border-box; overflow: clip; display: flex; flex-direction: column; isolation: isolate; }
-.rtf > article { flex: 1 0 auto; }
+.rtf > article { flex: none; }
+.rtf > article:last-of-type { flex: 1 0 auto; }
 .rtf > footer { display: flex; flex-direction: column; justify-content: end; }
 .rtf p { margin: 0; position: relative; white-space: pre-wrap; overflow-wrap: break-word; line-height: normal; }
 .rtf p.holder { height: 0; font-size: 0; }
