@@ -299,43 +299,38 @@ export function splitLongPages(root, { isHeading, tolerance }) {
     });
     const pages = layoutPages(measured, available, notes.rule);
     const taken = new Map();
-    const sheets = pages.map((parts, page) => {
-      const last = page === pages.length - 1;
-      const text = parts.map(({ band, columns }) => {
-        const { blocks } = measured[band];
-        const { count, gap, rule, width } = settings[band];
-        const shell = bands[band].cloneNode(false);
-        const bodies = columns.map(([from, to], at) => {
-          let body = shell;
-          if (count > 1) {
-            body = document.createElement("div");
-            body.className = "column";
-            body.style.cssText = `flex: 0 0 ${width}px; min-width: 0`;
-            if (at && !/^0px|none/.test(rule)) body.style.cssText += `; border-left: ${rule}; margin-left: ${-gap / 2}px; padding-left: ${gap / 2}px; flex-basis: ${width + gap / 2}px; box-sizing: border-box`;
-            shell.append(body);
-          }
-          moveBlocks(blocks.slice(from, to), body, blocks[to], taken);
-          // Space around a paragraph is dropped where a page or column ends or starts.
-          if (from && body.firstElementChild) body.firstElementChild.style.marginTop = "0";
-          if (to < blocks.length && body.lastElementChild) body.lastElementChild.style.marginBottom = "0";
-          return body;
-        });
+    const sheets = pages.map((parts) => parts.map(({ band, columns }) => {
+      const { blocks } = measured[band];
+      const { count, gap, rule, width } = settings[band];
+      const shell = bands[band].cloneNode(false);
+      columns.forEach(([from, to], at) => {
+        let body = shell;
         if (count > 1) {
-          shell.style.width = "";
-          shell.style.columnCount = "";
-          shell.style.display = "flex";
-          shell.style.columnGap = `${gap}px`;
+          body = document.createElement("div");
+          body.className = "column";
+          body.style.cssText = `flex: 0 0 ${width}px; min-width: 0`;
+          if (at && !/^0px|none/.test(rule)) body.style.cssText += `; border-left: ${rule}; margin-left: ${-gap / 2}px; padding-left: ${gap / 2}px; flex-basis: ${width + gap / 2}px; box-sizing: border-box`;
+          shell.append(body);
         }
-        return { shell, bodies };
+        moveBlocks(blocks.slice(from, to), body, blocks[to], taken);
+        // Space around a paragraph is dropped where a page or column ends or starts.
+        if (from && body.firstElementChild) body.firstElementChild.style.marginTop = "0";
+        if (to < blocks.length && body.lastElementChild) body.lastElementChild.style.marginBottom = "0";
       });
-      return { last, shells: text.map(({ shell }) => shell) };
-    });
+      if (count > 1) {
+        shell.style.width = "";
+        shell.style.columnCount = "";
+        shell.style.display = "flex";
+        shell.style.columnGap = `${gap}px`;
+      }
+      return shell;
+    }));
 
     // The original section becomes the last page and keeps the notes of the end.
     const edges = [...section.children].filter((child) => /^(HEADER|FOOTER)$/.test(child.tagName));
-    for (const { last, shells } of sheets) {
+    for (const [page, shells] of sheets.entries()) {
       let marks = holder;
-      if (last) {
+      if (page === sheets.length - 1) {
         for (const article of bands) article.remove();
         const before = [...section.children].find((child) => child.tagName !== "HEADER") ?? null;
         for (const shell of shells) section.insertBefore(shell, before);
