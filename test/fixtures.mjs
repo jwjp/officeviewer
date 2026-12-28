@@ -363,7 +363,10 @@ export function makeOle(streams) {
   const sectorsOf = (bytes) => Math.ceil(bytes.length / SIZE);
   const used = 1 + names.reduce((sum, name) => sum + sectorsOf(streams[name]), 0);
   let tables = 1;
-  while (tables * 128 < used + tables) tables += 1;
+  // The header has room for the places of 109 tables, lists after the content hold the others.
+  const listsFor = (count) => Math.ceil(Math.max(0, count - 109) / 127);
+  while (tables * 128 < used + tables + listsFor(tables)) tables += 1;
+  const lists = Buffer.alloc(listsFor(tables) * SIZE, 0xff);
   const table = Buffer.alloc(tables * SIZE, 0xff);
   const directory = Buffer.alloc(SIZE);
   const entry = (index, name, kind, start, size) => {
@@ -394,9 +397,13 @@ export function makeOle(streams) {
   header.writeUInt32LE(tables, 48);
   header.writeUInt32LE(4096, 56);
   header.writeUInt32LE(0xfffffffe, 60);
-  header.writeUInt32LE(0xfffffffe, 68);
-  for (let index = 0; index < tables; index += 1) header.writeUInt32LE(index, 76 + index * 4);
-  return Buffer.concat([header, table, directory, ...bodies]);
+  header.writeUInt32LE(lists.length ? at : 0xfffffffe, 68);
+  for (let index = 0; index < tables; index += 1) {
+    if (index < 109) header.writeUInt32LE(index, 76 + index * 4);
+    else lists.writeUInt32LE(index, Math.floor((index - 109) / 127) * SIZE + ((index - 109) % 127) * 4);
+  }
+  for (let end = SIZE; end <= lists.length; end += SIZE) lists.writeUInt32LE(end === lists.length ? 0xfffffffe : at + end / SIZE, end - 4);
+  return Buffer.concat([header, table, directory, ...bodies, lists]);
 }
 
 const hashOf = (name, ...parts) => createHash(name).update(Buffer.concat(parts)).digest();

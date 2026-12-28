@@ -12,9 +12,9 @@ test("streams of an OLE file are read, small ones too", async () => {
   const hwp = openOle(bytesOf(await makeHwp("가")));
   assert.match(new TextDecoder("latin1").decode(hwp.read("FileHeader")), /^HWP Document File/);
   // Large enough to need more places for its table than the header holds.
-  const large = new Uint8Array(8 * 1024 * 1024).map((_, index) => index % 251);
-  const file = openOle(bytesOf(makeOle({ Large: Buffer.from(large.subarray(0, 7_000_000)) })));
-  assert.deepEqual(Buffer.compare(Buffer.from(file.read("Large")), Buffer.from(large.subarray(0, 7_000_000))), 0);
+  const large = Buffer.from(new Uint8Array(18 * 1024 * 1024).map((_, index) => index % 251));
+  const file = openOle(bytesOf(makeOle({ First: Buffer.alloc(5000), Large: large })));
+  assert.ok(large.equals(file.read("Large")));
   assert.equal(file.read("Other"), null);
   assert.equal(openOle(new Uint8Array(600)), null);
 });
