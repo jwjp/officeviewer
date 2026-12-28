@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.6 - 2026-12-28
 
 - Opens Word, PowerPoint, ODT and ODP files that are protected with a password.
 - Tables that go over pages in DOCX, ODT and RTF: heading rows are repeated, no line is missing at the edge of a page, and rows longer than a page are split.
