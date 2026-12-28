@@ -21,6 +21,7 @@
     "@playwright/test": "1.66.1",
     "@rhwp/core": "0.9.3",
     "@tauri-apps/cli": "2.13.1",
+    "axe-core": "4.14.1",
     "docx-preview": "0.4.1",
     "esbuild": "0.28.2",
     "jszip": "3.10.2",

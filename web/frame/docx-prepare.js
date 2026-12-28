@@ -1,6 +1,9 @@
 // Word documents hold charts and Windows drawings the renderer does not know.
 // They are drawn here and put in the place of ordinary pictures first.
+// Equations, marks of notes and column breaks get a bookmark, which the
+// renderer turns into an empty element that can be found afterwards.
 import { chartToSvg } from "./chart.js";
+import { mathToMarkup } from "./math.js";
 import { metafileToSvg } from "./metafile.js";
 import { formatValue } from "./number-format.js";
 import { readOoxmlChart, themeColors } from "./ooxml-chart.js";
@@ -26,8 +29,100 @@ const resolve = (from, target) => {
   return parts.join("/");
 };
 
-/** Changes the opened package and says whether it did. Anything that goes wrong leaves the document as it was. */
+const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const elements = (node, name) => [...node.getElementsByTagNameNS("*", name)];
+const attribute = (node, name) => [...(node?.attributes ?? [])].find((entry) => entry.localName === name)?.value;
+
+/** An equation as plain nodes for math.js. */
+function readMath(element) {
+  const node = { name: element.localName, text: attribute(element, "val") ?? "", children: [] };
+  if (node.name !== "r") {
+    for (const entry of element.children) node.children.push(readMath(entry));
+    return node;
+  }
+  const looks = [];
+  for (const entry of element.children) {
+    if (entry.localName === "t") node.text += entry.textContent;
+    else if (entry.localName === "br") node.name = "br";
+    else if (entry.localName !== "rPr") continue;
+    // A run has settings of the equation and settings of Word under one name.
+    else if (entry.namespaceURI === WORD) {
+      const color = attribute(elements(entry, "color")[0], "val");
+      if (/^[\da-f]{6}$/i.test(color ?? "")) looks.push(`color: #${color}`);
+      node.size = Number(attribute(elements(entry, "sz")[0], "val")) || undefined;
+    } else node.children.push(readMath(entry));
+  }
+  node.look = looks.join("; ");
+  return node;
+}
+
+const sizeIn = (node) => node.size ?? node.children.map(sizeIn).find(Boolean);
+
+/** Leaves places in the main text, headers and notes. Returns the markup for each place. */
+async function markPlaces(archive) {
+  const places = { math: new Map(), alt: new Map(), changed: false };
+  let count = 0;
+  for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) {
+    const text = await entry.async("string");
+    if (!/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]/.test(text)) continue;
+    const part = parse(text);
+    if (!part) continue;
+    const place = (kind) => {
+      const mark = part.createElementNS(WORD, "w:bookmarkStart");
+      count += 1;
+      mark.setAttributeNS(WORD, "w:id", `officeview-${count}`);
+      mark.setAttributeNS(WORD, "w:name", `officeview-${kind}-${count}`);
+      return mark;
+    };
+    for (const equation of elements(part, "oMath")) {
+      const own = equation.parentNode.localName === "oMathPara" ? equation.parentNode : null;
+      const node = readMath(equation);
+      const size = sizeIn(node);
+      const mark = place("math");
+      const block = own ? attribute(elements(own, "jc")[0], "val") ?? "center" : null;
+      places.math.set(mark.getAttributeNS(WORD, "name"), mathToMarkup(node, { block, size: size ? `${size / 2}pt` : "" }));
+      if (own) own.before(mark);
+      else equation.replaceWith(mark);
+    }
+    for (const own of elements(part, "oMathPara")) own.remove();
+    for (const drawing of elements(part, "docPr")) {
+      const words = drawing.getAttribute("descr")?.trim();
+      const run = words && drawing.closest("r");
+      if (!run) continue;
+      const mark = place("alt");
+      places.alt.set(mark.getAttributeNS(WORD, "name"), words);
+      run.before(mark);
+    }
+    // The renderer raises these marks itself, and lists a note twice when the run does so too.
+    for (const note of [...elements(part, "footnoteReference"), ...elements(part, "endnoteReference")]) {
+      for (const raised of elements(note.parentNode, "vertAlign")) raised.remove();
+    }
+    if (/document\d*\.xml$/i.test(entry.name)) {
+      for (const note of elements(part, "footnoteReference")) note.closest("r")?.before(place("note"));
+      for (const end of elements(part, "br")) if (attribute(end, "type") === "column") end.closest("r")?.before(place("column"));
+    }
+    archive.file(entry.name, write(part));
+    places.changed = true;
+  }
+  return places;
+}
+
+/**
+ * Changes the opened package. Says whether it did, and gives the equations
+ * and the descriptions of pictures by the name of their place. Anything that goes wrong leaves the document as it was.
+ */
 export async function prepareDocx(archive) {
+  let places = { math: new Map(), alt: new Map(), changed: false };
+  try {
+    places = await markPlaces(archive);
+  } catch (error) {
+    console.warn("Equations could not be read", error);
+  }
+  const drawn = await drawPictures(archive);
+  return { changed: places.changed || drawn, math: places.math, alt: places.alt };
+}
+
+async function drawPictures(archive) {
   const read = async (path) => {
     const text = await archive.file(path)?.async("string");
     return text ? parse(text) : null;

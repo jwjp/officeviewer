@@ -65,6 +65,7 @@ class Styles {
     this.masters = new Map(kids(kid(styles, "office:master-styles"), "style:master-page")
       .map((node) => [node.getAttribute("style:name"), node]));
     this.outline = kid(shared, "text:outline-style");
+    this.notes = kids(shared, "text:notes-configuration").find((node) => node.getAttribute("text:note-class") === "footnote");
     this.scope = "content";
   }
 
@@ -118,6 +119,27 @@ export function setBox(style, props) {
   if (props["fo:background-color"]) style.backgroundColor = props["fo:background-color"];
 }
 
+/** An equation of the file as MathML that the browser can draw. */
+function equation(root) {
+  const math = document.importNode(root, true);
+  // The formula's source would be found by the search.
+  for (const note of math.querySelectorAll("annotation, annotation-xml")) note.remove();
+  const make = (name, text = "") => Object.assign(document.createElementNS(math.namespaceURI, name), { textContent: text });
+  // Browsers no longer know this element, which older versions write.
+  for (const fenced of [...math.getElementsByTagNameNS("*", "mfenced")].reverse()) {
+    const row = make("mrow");
+    const between = [...(fenced.getAttribute("separators") ?? ",").replace(/\s/g, "")];
+    row.append(make("mo", fenced.getAttribute("open") ?? "("));
+    [...fenced.children].forEach((child, index) => {
+      if (index && between.length) row.append(make("mo", between[Math.min(index, between.length) - 1]));
+      row.append(child);
+    });
+    row.append(make("mo", fenced.getAttribute("close") ?? ")"));
+    fenced.replaceWith(row);
+  }
+  return math;
+}
+
 export class Converter {
   constructor(zip, content, styles, body) {
     this.zip = zip;
@@ -127,6 +149,7 @@ export class Converter {
     this.lastList = new Map();
     this.headings = [];
     this.notes = [];
+    this.notesAtEnd = this.styles.notes?.getAttribute("text:footnotes-position") === "document";
     this.pictures = [];
     this.urls = new Map();
     this.ids = 0;
@@ -273,9 +296,11 @@ export class Converter {
     link.href = `#${id}`;
     link.id = `${id}-back`;
     link.textContent = kid(node, "text:note-citation")?.textContent ?? "*";
+    const end = node.getAttribute("text:note-class") === "endnote" || this.notesAtEnd;
+    if (!end) link.dataset.note = id;
     link.style.cssText = "vertical-align: super; font-size: 58%; line-height: 0; text-decoration: none";
     target.append(link);
-    this.notes.push({ id, mark: link.textContent, body: kid(node, "text:note-body") });
+    this.notes.push({ id, mark: link.textContent, end, body: kid(node, "text:note-body") });
   }
 
   // Paragraphs and lists
@@ -469,7 +494,10 @@ export class Converter {
       if (shape) out.float(shape, Number(node.getAttribute("text:anchor-page-number") ?? 1));
     } else if (node.getAttribute("text:display") !== "none" && !name.endsWith("-source")) {
       // Sections, tables of contents and other indexes.
+      const props = this.styles.props(this.styles.chain("section", node.getAttribute("text:style-name")), "section");
+      out.enter?.(props);
       this.blocks(node, out);
+      out.leave?.(props);
     }
   }
 
@@ -729,6 +757,8 @@ export class Converter {
     const images = kids(node, "draw:image").map((image) => image.getAttribute("xlink:href")).filter(Boolean);
     this.pictures.push(this.picture(object, images, width, height).then((picture) => {
       if (picture) {
+        const words = (kid(node, "svg:desc") ?? kid(node, "svg:title"))?.textContent.trim();
+        if (picture.tagName === "IMG") picture.alt = words ?? "";
         const mirror = props["style:mirror"] ?? "";
         if (/^horizontal/.test(mirror)) picture.style.transform = "scaleX(-1)";
         const seen = Number.parseFloat(props["draw:image-opacity"]);
@@ -760,7 +790,7 @@ export class Converter {
     if (object) {
       const source = await this.zip.file(`${object.replace(/^\.\/|\/$/g, "")}/content.xml`)?.async("string");
       const root = source && new DOMParser().parseFromString(source.replace(/^\ufeff/, ""), "application/xml").documentElement;
-      if (root?.localName === "math") return document.importNode(root, true);
+      if (root?.localName === "math") return equation(root);
       const chart = root?.getElementsByTagName("chart:chart").length ? chartPicture(root, width, height) : null;
       if (chart) return chart;
     }

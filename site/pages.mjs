@@ -63,7 +63,7 @@ export const pages = [
       description: "Read Word DOCX files in your browser without Microsoft Office. Tables, pictures, charts and footnotes are shown, and nothing is uploaded.",
       heading: "Open Word documents (DOCX)",
       intro: "Read a Word document without Microsoft Office and without sending it to an online service.",
-      can: ["Open DOCX, DOCM and DOTX files", "See tables, pictures, charts, headers and footnotes", "Jump between headings with the table of contents", "Search, copy text and print"],
+      can: ["Open DOCX, DOCM and DOTX files", "See tables, pictures, charts, equations, headers and footnotes", "Jump between headings with the table of contents", "Search, copy text and print"],
       know: ["Pages follow the breaks Word saved in the file. Positions and the page count can differ from Word.", "Macros never run.", "Older DOC files and files with a password cannot be opened."],
     },
     ko: {
@@ -71,7 +71,7 @@ export const pages = [
       description: "Microsoft Office 없이 브라우저에서 워드(DOCX) 파일을 읽습니다. 표, 그림, 차트, 각주까지 표시하고 파일은 업로드하지 않습니다.",
       heading: "워드 파일(DOCX) 열기",
       intro: "Microsoft Office가 없어도, 온라인 서비스에 파일을 올리지 않고도 워드 문서를 읽을 수 있습니다.",
-      can: ["DOCX, DOCM, DOTX 파일 열기", "표, 그림, 차트, 머리글, 각주 보기", "목차로 제목 사이 이동하기", "찾기, 글자 복사, 인쇄"],
+      can: ["DOCX, DOCM, DOTX 파일 열기", "표, 그림, 차트, 수식, 머리글, 각주 보기", "목차로 제목 사이 이동하기", "찾기, 글자 복사, 인쇄"],
       know: ["쪽 나눔은 Word가 파일에 저장한 표시를 따릅니다. 쪽 위치와 쪽수가 Word와 다를 수 있습니다.", "매크로는 실행하지 않습니다.", "구형 DOC 파일과 암호가 걸린 파일은 열 수 없습니다."],
     },
   },
@@ -121,7 +121,7 @@ export const pages = [
       heading: "Open OpenDocument text (ODT)",
       intro: "ODT is the text format of LibreOffice and OpenOffice. You can read it here without installing either of them.",
       can: ["Open ODT and OTT files", "See tables, pictures, drawings and charts", "Jump between headings with the table of contents", "Search, copy text and print"],
-      know: ["Pages are worked out by the viewer, so positions and the page count can differ.", "Footnotes are gathered at the end of the document.", "Files with a password cannot be opened."],
+      know: ["Pages are worked out by the viewer, so positions and the page count can differ.", "Files with a password cannot be opened."],
     },
     ko: {
       title: "ODT 뷰어: OpenDocument 문서 온라인으로 열기 | Officeview",
@@ -129,7 +129,7 @@ export const pages = [
       heading: "OpenDocument 문서(ODT) 열기",
       intro: "ODT는 LibreOffice와 OpenOffice의 문서 형식입니다. 두 프로그램을 설치하지 않아도 읽을 수 있습니다.",
       can: ["ODT, OTT 파일 열기", "표, 그림, 도형, 차트 보기", "목차로 제목 사이 이동하기", "찾기, 글자 복사, 인쇄"],
-      know: ["쪽 나눔은 뷰어가 계산하므로 쪽 위치와 쪽수가 다를 수 있습니다.", "각주는 문서 끝에 모아 표시합니다.", "암호가 걸린 파일은 열 수 없습니다."],
+      know: ["쪽 나눔은 뷰어가 계산하므로 쪽 위치와 쪽수가 다를 수 있습니다.", "암호가 걸린 파일은 열 수 없습니다."],
     },
   },
   {
@@ -159,7 +159,7 @@ export const pages = [
       heading: "Open rich text files (RTF)",
       intro: "RTF is an older format that many programs still export. Text in older character sets, such as Korean, Japanese or Cyrillic, is read as well.",
       can: ["See formatted text, lists, tables and pictures", "Search, copy text and print"],
-      know: ["Pages are worked out by the viewer, so positions and the page count can differ.", "Footnotes are gathered at the end of the document.", "Equations may not be shown properly."],
+      know: ["Pages are worked out by the viewer, so positions and the page count can differ.", "Text in columns is shown in one column."],
     },
     ko: {
       title: "RTF 뷰어: RTF 파일 온라인으로 열기 | Officeview",
@@ -167,7 +167,7 @@ export const pages = [
       heading: "RTF 파일 열기",
       intro: "RTF는 여러 프로그램이 내보내는 오래된 문서 형식입니다. 한국어, 일본어, 키릴 문자처럼 옛 문자 집합으로 저장된 글자도 읽습니다.",
       can: ["서식 있는 글, 목록, 표, 그림 보기", "찾기, 글자 복사, 인쇄"],
-      know: ["쪽 나눔은 뷰어가 계산하므로 쪽 위치와 쪽수가 다를 수 있습니다.", "각주는 문서 끝에 모아 표시합니다.", "수식은 제대로 표시되지 않을 수 있습니다."],
+      know: ["쪽 나눔은 뷰어가 계산하므로 쪽 위치와 쪽수가 다를 수 있습니다.", "다단은 한 단으로 표시합니다."],
     },
   },
   {

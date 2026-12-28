@@ -14,6 +14,7 @@ async function sized() {
 export function runFrame(open) {
   const send = (event, value) => parent.postMessage({ event, value }, "*");
   const root = document.getElementById("stage");
+  root.setAttribute("role", "main");
   let view = null;
   let booting = 0;
   let started = false;

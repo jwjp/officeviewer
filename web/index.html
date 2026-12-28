@@ -15,7 +15,7 @@
   <body>
     <header class="bar">
       <button type="button" id="openButton" class="primary" data-t="open" data-t-title="openTitle"></button>
-      <span id="fileName" class="file-name"></span>
+      <span id="fileName" class="file-name" role="heading" aria-level="1" hidden></span>
       <div id="tools" class="tools" hidden>
         <div class="group">
           <button type="button" id="pagesButton" aria-pressed="false" data-t="pages" data-t-title="pagesTitle"></button>
@@ -58,7 +58,7 @@
     </header>
 
     <main class="work">
-      <nav id="outline" class="outline" hidden></nav>
+      <nav id="outline" class="outline" data-t-label="outline" hidden></nav>
       <div id="viewer" class="viewer" hidden></div>
       <section id="welcome" class="welcome">
         <div class="drop">
@@ -82,22 +82,22 @@
     <div id="notice" class="notice" role="status" hidden></div>
     <input id="fileInput" type="file" accept=".pdf,.hwp,.hwpx,.docx,.docm,.dotx,.odt,.ott,.rtf,.pptx,.pptm,.ppsx,.potx,.odp,.otp,.epub" hidden />
 
-    <dialog id="passwordDialog">
+    <dialog id="passwordDialog" aria-labelledby="passwordHeading">
       <form method="dialog">
-        <h2 data-t="passwordTitle"></h2>
+        <h2 id="passwordHeading" data-t="passwordTitle"></h2>
         <label><span data-t="passwordLabel"></span><input id="passwordInput" type="password" autocomplete="off" /></label>
         <p id="passwordWrong" class="wrong" data-t="passwordWrong" hidden></p>
         <div class="actions"><button type="button" id="passwordCancel" data-t="cancel"></button><button value="ok" class="primary" data-t="ok"></button></div>
       </form>
     </dialog>
-    <dialog id="linkDialog">
+    <dialog id="linkDialog" aria-labelledby="linkHeading">
       <form method="dialog">
-        <h2 data-t="linkTitle"></h2>
+        <h2 id="linkHeading" data-t="linkTitle"></h2>
         <p id="linkUrl" class="url"></p>
         <div class="actions"><button value="cancel" data-t="cancel"></button><button type="button" id="linkOpen" class="primary" data-t="linkOpen"></button></div>
       </form>
     </dialog>
-    <dialog id="infoDialog">
+    <dialog id="infoDialog" aria-labelledby="infoName">
       <form method="dialog">
         <h2 id="infoName"></h2>
         <dl>

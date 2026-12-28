@@ -5,10 +5,20 @@
 
 .flow-body p.continued { margin-top: 0 !important; text-indent: 0 !important; counter-increment: none !important; counter-set: none !important; }
 .flow-body p.continued::before { content: none !important; }
+.flow-body section.sheet > article:not(:last-of-type) { margin-bottom: 0; }
+.flow-body math { font-weight: normal; font-style: normal; }
+/* The box of an equation ends where its ink does. */
+.flow-body math[display="block"] { padding: 0.25em 0; }
+.flow-body math[style*="text-align: left"] { margin-left: 0; width: fit-content; }
+.flow-body math[style*="text-align: right"] { margin-right: 0; margin-left: auto; width: fit-content; }
+.flow-body :is(aside, ol)[data-notes] { flex: none; }
+.flow-body aside[data-notes] { padding-top: 8px; }
+.flow-body aside[data-notes]::before { content: ""; display: block; width: 25%; border-top: 1px solid #000; margin-bottom: 6px; }
 
 /* ODT */
 .odt { box-sizing: border-box; overflow: clip; display: flex; flex-direction: column; }
-.odt > article { flex: 1 0 auto; position: relative; }
+.odt > article { flex: none; position: relative; }
+.odt > article:last-of-type { flex: 1 0 auto; }
 .odt .notes { border-top: 1px solid #000; width: 30%; margin-top: 16px; }
 
 /* RTF */
@@ -25,7 +35,6 @@
 .rtf .shape { display: inline-block; box-sizing: border-box; text-indent: 0; }
 .rtf .missing { display: inline-grid; place-items: center; box-sizing: border-box; border: 1px dashed #9aa5ae; color: #5a6772; font: 12px sans-serif; }
 .rtf .note-mark { vertical-align: super; font-size: 65%; line-height: 0; text-decoration: none; }
-.rtf .notes { border-top: 1px solid #000; width: 30%; margin-top: 16px; }
 
 /* EPUB. Low specificity: the book's own styles win. */
 .epub { box-sizing: border-box; contain: layout paint; }

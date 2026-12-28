@@ -60,8 +60,8 @@ function guideOf(page, language, up) {
           <p>${escape(words.privacy)}</p>
           <h2>${words.can}</h2>${list(own.can)}
           <h2>${words.know}</h2>${list([...own.know, words.offline])}
-          <h2>${words.more}</h2><nav>${links.join("")}</nav>
-          <nav><a href="https://github.com/jwjp/officeviewer/releases/latest">${words.windows}</a><a href="https://github.com/jwjp/officeviewer">${words.source}</a></nav>
+          <h2>${words.more}</h2><nav aria-label="${words.more}">${links.join("")}</nav>
+          <nav aria-label="GitHub"><a href="https://github.com/jwjp/officeviewer/releases/latest">${words.windows}</a><a href="https://github.com/jwjp/officeviewer">${words.source}</a></nav>
         </section>
       `;
 }

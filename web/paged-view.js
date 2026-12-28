@@ -9,6 +9,7 @@
 //   pageText(i) -> [{ str, box?, breakAfter? }]
 //   loadSize?(i) -> size, when sizes are not known up front
 
+import { addPinch } from "./pinch.js";
 import { buildIndex, findMatches, normalizeQuery, paintRanges } from "./find.js";
 
 const GAP = 16;
@@ -40,6 +41,8 @@ export class PagedView {
     this.scroller = document.createElement("div");
     this.scroller.className = "scroller";
     this.scroller.tabIndex = 0;
+    this.scroller.setAttribute("role", "region");
+    addPinch(this.scroller, this);
     root.replaceChildren(this.side, this.scroller);
 
     this.pages = Array.from({ length: doc.pageCount }, (_, index) => {

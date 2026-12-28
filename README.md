@@ -13,8 +13,8 @@ An open-source, read-only viewer for PDF, Hangul (HWP and HWPX), Word (DOCX), Op
 | PDF | `.pdf` | Protected files work. Form entry and scripts inside documents are off |
 | Hangul | `.hwp` `.hwpx` | HWP 3.0, 5.0 and HWPX, including protected files. Without the document's fonts, similar ones are used, so line breaks and page count can differ |
 | Word | `.docx` `.docm` `.dotx` | Pages follow the breaks Word saved in the file, or are worked out by the app when there are none. Positions and page count can differ from Word |
-| OpenDocument text | `.odt` `.ott` | Pages are worked out by the app and footnotes are gathered at the end |
-| Rich text | `.rtf` | Pages are worked out by the app and footnotes are gathered at the end. Equations may not be shown properly |
+| OpenDocument text | `.odt` `.ott` | Pages are worked out by the app |
+| Rich text | `.rtf` | Pages are worked out by the app, and columns are shown as one |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | Animations and transitions are not played |
 | OpenDocument presentation | `.odp` `.otp` | Animations, transitions, sound and video are not played |
 | E-book | `.epub` | Shown by chapter instead of by page. Scripts inside the book are turned off |
