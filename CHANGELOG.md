@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 - 2026-12-28
 
 - Shows the equations of DOCX and RTF documents properly, with fractions, roots, sums, matrices and aligned lines.
 - Puts footnotes of ODT and RTF documents at the bottom of their page. DOCX documents without saved page breaks do so too, and their notes are numbered through the document.
