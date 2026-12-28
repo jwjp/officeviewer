@@ -317,6 +317,8 @@ class Drawer {
     const open = new Map();
     rows.forEach((row, rowIndex) => {
       const line = make("tr");
+      if (row.heading) line.dataset.heading = "";
+      if (row.whole) line.dataset.whole = "";
       if (row.height) line.style.height = `${px(Math.abs(row.height))}px`;
       const start = indexOf(row.cells[0].left);
       if (start > 0) line.append(this.gap(start));
@@ -513,31 +515,56 @@ class Drawer {
     }
   }
 
+  /** Text in columns gets an article of its own on the page. */
+  band(section) {
+    const article = make("article");
+    const { count = 1, gap = 720, line, sizes = [] } = section.columns ?? {};
+    if (!(count > 1)) return article;
+    article.style.columnCount = count;
+    article.style.columnGap = `${px(gap)}px`;
+    if (line) article.style.columnRule = "1px solid #000";
+    const own = Array.from({ length: count }, (_, index) => [px(sizes[index]?.width ?? 0), index < count - 1 ? px(sizes[index]?.space ?? gap) : 0]);
+    if (own.every(([width]) => width > 0) && own.some(([width]) => Math.abs(width - own[0][0]) > 1)) article.dataset.widths = JSON.stringify(own);
+    return article;
+  }
+
   build(root) {
     const { sections } = this.source;
     const labelled = this.source.body.labelled;
     let article = null;
     let shape = null;
+    let columnNext = false;
     sections.forEach((section, index) => {
       const start = () => {
         const sheet = this.sheet(section, index);
         root.append(sheet);
-        article = sheet.querySelector("article");
+        article = this.band(section);
+        sheet.querySelector("article").replaceWith(article);
       };
       const same = shape === JSON.stringify([section.page.width, section.page.height]);
       if (!article || !section.joined || !same) start();
+      else if (section.columns?.count > 1 || article.style.columnCount) {
+        const band = this.band(section);
+        if (article.childElementCount) article.after(band);
+        else article.replaceWith(band);
+        article = band;
+      }
       shape = JSON.stringify([section.page.width, section.page.height]);
       for (const block of section.blocks) {
         if (block.pageBreak || (block.props?.newPage && article.childElementCount)) start();
-        if (!block.pageBreak) this.blocks([block], article, labelled);
+        if (block.columnBreak) columnNext = true;
+        if (block.pageBreak || block.columnBreak) continue;
+        const before = article.childElementCount;
+        this.blocks([block], article, labelled);
+        const first = article.children[before];
+        if (first && columnNext) first.dataset.column = "";
+        if (first) columnNext = false;
       }
     });
     // A last sheet with nothing on it comes from a break at the very end.
     const last = root.lastElementChild;
-    if (root.childElementCount > 1 && !last.querySelector("article").childElementCount) {
-      last.remove();
-      article = root.lastElementChild.querySelector("article");
-    }
+    if (root.childElementCount > 1 && !last.querySelector("article > *")) last.remove();
+    for (const empty of root.querySelectorAll("article:empty")) if (empty.parentElement.querySelectorAll(":scope > article").length > 1) empty.remove();
     this.appendNotes();
   }
 
@@ -565,7 +592,7 @@ class Drawer {
         if (!notes) {
           notes = make("aside");
           notes.dataset.notes = "";
-          section.querySelector("article").after(notes);
+          [...section.querySelectorAll(":scope > article")].at(-1).after(notes);
         }
         holder.dataset.noteFor = id;
         notes.append(holder);

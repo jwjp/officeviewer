@@ -578,6 +578,7 @@ export class RtfReader {
       line: () => this.addRun({ line: true }), lbr: () => this.addRun({ line: true }),
       chpgn: () => this.addRun({ field: "page" }),
       page: () => this.pageBreak(),
+      column: () => this.pageBreak("columnBreak"),
     };
     if (!Object.hasOwn(set, word)) return false;
     set[word]();
@@ -684,7 +685,7 @@ export class RtfReader {
         row.cells.push({ ...next, right: value ?? 0 });
         row.next = {};
       },
-      trleft: () => { row.left = value; }, trgaph: () => { row.gap = value; }, trrh: () => { row.height = value; }, trhdr: () => { row.heading = true; },
+      trleft: () => { row.left = value; }, trgaph: () => { row.gap = value; }, trrh: () => { row.height = value; }, trhdr: () => { row.heading = true; }, trkeep: () => { row.whole = true; },
       trqc: () => { row.align = "center"; }, trqr: () => { row.align = "right"; },
       clmgf: () => { next.across = "first"; }, clmrg: () => { next.across = "more"; },
       clvmgf: () => { next.down = "first"; }, clvmrg: () => { next.down = "more"; },
@@ -734,7 +735,14 @@ export class RtfReader {
         section.titlePage = false;
         section.joined = false;
         section.restart = false;
+        section.columns = null;
       },
+      cols: () => { section.columns = { ...section.columns, count: Math.min(20, value ?? 1) }; },
+      colsx: () => { section.columns = { ...section.columns, gap: value ?? 720 }; },
+      linebetcol: () => { section.columns = { ...section.columns, line: true }; },
+      colno: () => { section.columns = { ...section.columns, at: (value ?? 1) - 1 }; },
+      colw: () => this.columnSize("width", value),
+      colsr: () => this.columnSize("space", value),
       titlepg: () => { section.titlePage = true; },
       sbknone: () => { section.joined = true; },
       pgnrestart: () => { section.restart = true; },
@@ -754,12 +762,22 @@ export class RtfReader {
     this.sections.push(this.section);
   }
 
-  pageBreak() {
+  /** The size of one column, when they are not all the same. */
+  columnSize(name, value) {
+    const { section } = this;
+    const { at = 0, sizes = [] } = section.columns ?? {};
+    if (!(at >= 0 && at < 20)) return;
+    const next = [...sizes];
+    next[at] = { ...next[at], [name]: value ?? 0 };
+    section.columns = { ...section.columns, sizes: next };
+  }
+
+  pageBreak(kind = "pageBreak") {
     const { state } = this;
     if (state.dest !== "text" || state.story !== this.body || levelOf(state.para)) return;
     if (this.body.runs.length) this.body.endParagraph(state.para, state.char);
     this.body.close(0);
-    this.body.blocks.push({ pageBreak: true });
+    this.body.blocks.push({ [kind]: true });
     state.ownPara = false;
     state.ownChar = false;
   }

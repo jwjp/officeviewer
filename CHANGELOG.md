@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Opens Word, PowerPoint, ODT and ODP files that are protected with a password.
+- Tables that go over pages in DOCX, ODT and RTF: heading rows are repeated, no line is missing at the edge of a page, and rows longer than a page are split.
+- Long footnotes go on on the next page.
+- RTF documents show their columns, and columns can have different widths in DOCX, ODT and RTF.
+- DOCX files from other apps than Word start a new page where a section asks for it.
+
 ## 0.1.5 - 2026-12-28
 
 - Shows the equations of DOCX and RTF documents properly, with fractions, roots, sums, matrices and aligned lines.

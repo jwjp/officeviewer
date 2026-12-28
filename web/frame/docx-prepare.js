@@ -1,7 +1,7 @@
 // Word documents hold charts and Windows drawings the renderer does not know.
 // They are drawn here and put in the place of ordinary pictures first.
-// Equations, marks of notes and column breaks get a bookmark, which the
-// renderer turns into an empty element that can be found afterwards.
+// Equations, marks of notes, column breaks and settings of table rows get a
+// bookmark, which the renderer turns into an empty element that can be found afterwards.
 import { chartToSvg } from "./chart.js";
 import { mathToMarkup } from "./math.js";
 import { metafileToSvg } from "./metafile.js";
@@ -58,13 +58,55 @@ function readMath(element) {
 
 const sizeIn = (node) => node.size ?? node.children.map(sizeIn).find(Boolean);
 
+/** The renderer gives all columns one width. Every paragraph says which columns it is in. */
+function markWidths(part, place, widths) {
+  const body = elements(part, "body")[0];
+  let texts = [];
+  for (const node of body?.children ?? []) {
+    if (node.localName === "p") texts.push(node);
+    const columns = elements(node.localName === "sectPr" ? node : elements(node, "sectPr")[0] ?? node, "cols")[0];
+    if (!columns && node.localName !== "sectPr" && !elements(node, "sectPr").length) continue;
+    const sizes = [...columns?.children ?? []].filter((child) => child.localName === "col")
+      .map((child) => [(Number(attribute(child, "w")) || 0) / 15, (Number(attribute(child, "space")) || 0) / 15]);
+    if (sizes.length > 1 && /^(0|false|off)$/.test(attribute(columns, "equalWidth") ?? "") && sizes.every(([width]) => width > 0)) {
+      sizes.at(-1)[1] = 0;
+      for (const text of texts) {
+        const mark = place("widths");
+        widths.set(mark.getAttributeNS(WORD, "name"), JSON.stringify(sizes));
+        text.append(mark);
+      }
+    }
+    texts = [];
+  }
+}
+
+/**
+ * The renderer starts a new page for a section only when its paper differs.
+ * Word says where pages started, other apps leave it to the kind of section.
+ */
+function breakSections(part) {
+  const sections = elements(part, "sectPr").filter((section) => ["body", "pPr"].includes(section.parentNode.localName));
+  const paper = (section) => ["w", "h", "orient"].map((name) => attribute(elements(section, "pgSz")[0], name)).join();
+  sections.slice(0, -1).forEach((section, index) => {
+    const next = sections[index + 1];
+    const kind = attribute([...next.children].find((child) => child.localName === "type"), "val") ?? "nextPage";
+    const last = section.closest("p");
+    if (!last || !["nextPage", "oddPage", "evenPage"].includes(kind) || paper(section) !== paper(next)) return;
+    const [run, end] = ["w:r", "w:br"].map((name) => part.createElementNS(WORD, name));
+    end.setAttributeNS(WORD, "w:type", "page");
+    run.append(end);
+    last.append(run);
+  });
+}
+
 /** Leaves places in the main text, headers and notes. Returns the markup for each place. */
 async function markPlaces(archive) {
-  const places = { math: new Map(), alt: new Map(), changed: false };
+  const places = { math: new Map(), alt: new Map(), widths: new Map(), changed: false };
   let count = 0;
   for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) {
     const text = await entry.async("string");
-    if (!/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]/.test(text)) continue;
+    const breaks = /document\d*\.xml$/i.test(entry.name) && !text.includes("lastRenderedPageBreak") && text.split("<w:sectPr").length > 2;
+    if (!breaks && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
     const part = parse(text);
     if (!part) continue;
     const place = (kind) => {
@@ -99,6 +141,16 @@ async function markPlaces(archive) {
     }
     if (/document\d*\.xml$/i.test(entry.name)) {
       for (const note of elements(part, "footnoteReference")) note.closest("r")?.before(place("note"));
+      for (const [name, kind] of [["tblHeader", "head"], ["cantSplit", "whole"]]) {
+        for (const setting of elements(part, name)) {
+          const row = setting.closest("tr");
+          const first = row && [...row.children].find((child) => child.localName === "tc");
+          const text = first && [...first.children].find((child) => child.localName === "p");
+          if (text && !/^(0|false|off)$/.test(attribute(setting, "val") ?? "")) text.append(place(kind));
+        }
+      }
+      markWidths(part, place, places.widths);
+      if (breaks) breakSections(part);
       for (const end of elements(part, "br")) if (attribute(end, "type") === "column") end.closest("r")?.before(place("column"));
     }
     archive.file(entry.name, write(part));
@@ -108,18 +160,19 @@ async function markPlaces(archive) {
 }
 
 /**
- * Changes the opened package. Says whether it did, and gives the equations
- * and the descriptions of pictures by the name of their place. Anything that goes wrong leaves the document as it was.
+ * Changes the opened package. Says whether it did, and gives the equations,
+ * the descriptions of pictures and the widths of columns by the name of their
+ * place. Anything that goes wrong leaves the document as it was.
  */
 export async function prepareDocx(archive) {
-  let places = { math: new Map(), alt: new Map(), changed: false };
+  let places = { math: new Map(), alt: new Map(), widths: new Map(), changed: false };
   try {
     places = await markPlaces(archive);
   } catch (error) {
     console.warn("Equations could not be read", error);
   }
   const drawn = await drawPictures(archive);
-  return { changed: places.changed || drawn, math: places.math, alt: places.alt };
+  return { changed: places.changed || drawn, math: places.math, alt: places.alt, widths: places.widths };
 }
 
 async function drawPictures(archive) {

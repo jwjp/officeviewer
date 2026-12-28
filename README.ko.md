@@ -14,12 +14,12 @@ PDF, 한글(HWP·HWPX), Word(DOCX), OpenDocument(ODT·ODP), RTF, PowerPoint(PPTX
 | 한글 | `.hwp` `.hwpx` | HWP 3.0, 5.0, HWPX와 암호 문서 지원. 문서의 글꼴이 기기에 없으면 비슷한 글꼴로 표시되어 줄바꿈과 쪽수가 달라질 수 있음 |
 | Word | `.docx` `.docm` `.dotx` | Word가 저장한 쪽 나눔 표시를 따르고, 표시가 없으면 앱이 계산함. 쪽 위치와 쪽수가 Word와 다를 수 있음 |
 | OpenDocument 문서 | `.odt` `.ott` | 쪽 나눔은 앱이 계산함 |
-| RTF | `.rtf` | 쪽 나눔은 앱이 계산하며 다단은 한 단으로 표시함 |
+| RTF | `.rtf` | 쪽 나눔은 앱이 계산함 |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` `.potx` | 애니메이션과 전환 효과는 재생하지 않음 |
 | OpenDocument 발표 자료 | `.odp` `.otp` | 애니메이션과 전환 효과, 소리와 영상은 재생하지 않음 |
 | 전자책 | `.epub` | 쪽 대신 장 단위로 표시함. 책에 포함된 스크립트는 실행하지 않음 |
 
-파일은 200MB까지 열 수 있습니다. 매크로는 실행하지 않습니다. 구형 `.doc`·`.ppt`, 복제 방지(DRM)가 걸린 전자책과 암호가 걸린 Word·PowerPoint·OpenDocument 문서는 지원하지 않으며, 열면 이유를 알려 줍니다. 스프레드시트는 [Sheetview](https://github.com/jwjp/sheetviewer)를 사용하세요.
+파일은 200MB까지 열 수 있습니다. 매크로는 실행하지 않습니다. 암호가 걸린 PDF, HWP, Word, PowerPoint, OpenDocument 문서는 암호를 입력하면 열립니다. 구형 `.doc`·`.ppt`, 복제 방지(DRM)가 걸린 전자책과 권한 관리(IRM)가 걸린 Office 문서는 지원하지 않으며, 열면 이유를 알려 줍니다. 스프레드시트는 [Sheetview](https://github.com/jwjp/sheetviewer)를 사용하세요.
 
 제출용 문서처럼 원본과 똑같은 배치가 중요하면 해당 문서를 만든 프로그램에서 확인하세요.
 

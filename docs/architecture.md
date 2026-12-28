@@ -47,15 +47,16 @@ The page never handles paths. `lib.rs` keeps the files the user chose and gives 
 
 ## Limits and decisions
 
+- **Passwords:** `formats.js` recognizes protected Office and OpenDocument files, and `engines/unlock.js` opens them in a worker (`web/unlock/`) before the format is looked at again. The password and the opened document stay in memory. Not supported: rights management, RC4, and the Blowfish encryption of OpenOffice before 2010.
 - **`.doc` and `.ppt`:** no light, maintained renderer exists. LibreOffice compiled to WebAssembly could do it, but the package is about 250 MB.
 - **Equations in HWP:** see the comment in `hwp-worker.js`. It can go once rhwp is newer than 0.9.3.
 - **OpenDocument:** `frame/opendocument.js` holds what ODT and ODP share: styles, text, lists, tables and shapes. `frame/shapes.js` works out shape outlines from the small formulas in the file, and `frame/fill.js` turns fills into CSS.
 - **ODP text:** matches are highlighted in the slide itself. The slide is built again for searching, so a slide must always produce the same text in the same order.
 - **Charts:** `frame/chart.js` draws a model as SVG text and needs no DOM. `frame/ooxml-chart.js` and `frame/odf-chart.js` make the model for DOCX, ODT and ODP. PPTX charts are drawn by its own renderer. Three-dimensional charts are drawn flat; trend lines and error bars are left out.
 - **WMF and EMF:** `frame/metafile.js` reads the records and `frame/gdi.js` turns the drawing calls into SVG. EMF+ is not read, so files without the usual EMF copy show as missing.
-- **DOCX:** `frame/docx-prepare.js` swaps charts and Windows drawings for SVG pictures inside the file before docx-preview reads it. Equations, marks of footnotes, column breaks and descriptions of pictures become bookmarks there, which come out as empty elements that `docx-entry.js` finds again.
+- **DOCX:** `frame/docx-prepare.js` swaps charts and Windows drawings for SVG pictures inside the file before docx-preview reads it. Equations, marks of footnotes, column breaks, column widths, heading rows and descriptions of pictures become bookmarks there, which come out as empty elements that `docx-entry.js` finds again.
 - **Equations:** `frame/math.js` turns the equations of Word into MathML text and needs no DOM. RTF has the same elements under the same names, so `rtf-reader.js` only collects them. OpenDocument holds MathML already.
-- **Pages:** `frame/paginate.js` measures the text in one column, lays it out with `layoutPages()`, which needs no DOM, and then moves the pieces. A footnote takes room on the page of its mark. One that is longer than its page makes the page taller, as notes are not split.
-- **RTF:** `rtf-reader.js` has no DOM, so Node can test it. Columns become one column.
-- **ODT:** columns of different widths get the same width. The library that was tried dropped headers, frames and headings, so the converter is our own.
+- **Pages:** `frame/paginate.js` measures the text in one column, lays it out with `layoutPages()`, which needs no DOM, and then moves the pieces. A footnote takes room on the page of its mark; a long one goes on on the next pages. Long table rows are cut between the lines of their cells, `data-heading` rows are repeated, and a cell at the edge of a page takes the line its neighbour had. Columns of different widths are measured once for each width, and there table rows stay whole.
+- **RTF:** `rtf-reader.js` has no DOM, so Node can test it.
+- **ODT:** the library that was tried dropped headers, frames and headings, so the converter is our own.
 - **EPUB:** obfuscated fonts fall back to system fonts. Existing reader libraries show chapters in same-origin frames, which would give a book access to the app, so chapters are placed in the sandboxed frame instead. `@scope` keeps the styles of each chapter apart, and links carry the chapter number because ids repeat.

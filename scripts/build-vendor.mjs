@@ -26,6 +26,8 @@ const copies = [
   ["@aiden0z/pptx-renderer/licenses", "licenses/pptx-renderer/licenses"],
   ["docx-preview/LICENSE", "licenses/docx-preview/LICENSE"],
   ["jszip/LICENSE.markdown", "licenses/jszip/LICENSE.markdown"],
+  ["@noble/ciphers/LICENSE", "licenses/noble-ciphers/LICENSE"],
+  ["@noble/hashes/LICENSE", "licenses/noble-hashes/LICENSE"],
 ];
 // PDF scripts are never run, so the bundled script engine stays out.
 for (const name of await readdir(join(modules, "pdfjs-dist/wasm"))) {
@@ -35,6 +37,18 @@ for (const [from, to] of copies) {
   await mkdir(dirname(join(vendor, to)), { recursive: true });
   await cp(join(modules, from), join(vendor, to), { recursive: true });
 }
+
+// The worker that opens protected documents.
+await build({
+  entryPoints: [join(root, "web/unlock/worker.js")],
+  outfile: join(vendor, "unlock.js"),
+  bundle: true,
+  format: "iife",
+  minify: true,
+  target: "es2022",
+  legalComments: "eof",
+  logLevel: "warning",
+});
 
 // The frames have an opaque origin, where module scripts would need CORS
 // headers. Classic bundles load everywhere.
@@ -50,7 +64,7 @@ await build({
 });
 
 const lock = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"));
-const versions = ["pdfjs-dist", "@rhwp/core", "docx-preview", "@aiden0z/pptx-renderer", "jszip"]
+const versions = ["pdfjs-dist", "@rhwp/core", "docx-preview", "@aiden0z/pptx-renderer", "jszip", "@noble/ciphers", "@noble/hashes"]
   .map((name) => `${name} ${lock.packages[`node_modules/${name}`].version}`);
 await writeFile(join(vendor, "VERSIONS.txt"), `${versions.join("\n")}\n`);
 console.log(versions.join("\n"));
