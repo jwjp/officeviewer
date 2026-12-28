@@ -7,6 +7,7 @@
 - Fills columns page by page in ODT and DOCX documents.
 - Phones and tablets: two fingers zoom the document, and the toolbar and contents fit small screens.
 - Screen readers: headings, picture descriptions, and names for the document and dialogs.
+- Windows app: opening several documents at once no longer empties the list of recent documents.
 
 ## 0.1.4 - 2026-12-28
 
