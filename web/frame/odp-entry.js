@@ -1,6 +1,6 @@
 // Turns the slides of an OpenDocument presentation into HTML.
 import { problem } from "./flow-view.js";
-import { Converter, SHAPES, kid, kids, make, openPackage, px } from "./opendocument.js";
+import { Converter, SHAPES, bendWords, kid, kids, make, openPackage, px } from "./opendocument.js";
 import { runFrame } from "./runtime.js";
 import { SlideView } from "./slide-view.js";
 import { setTabs } from "./tabs.js";
@@ -169,6 +169,7 @@ class SlideDocument {
     const ready = Promise.all([pictures, document.fonts.ready]).then(() => {
       setTabs(element, 94);
       shrinkText(element);
+      bendWords(element);
       element.classList.remove("measuring");
     });
     return { element, ready, dispose: () => element.remove() };

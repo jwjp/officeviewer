@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeTableDocx, makeVmlDocx, makeTabsDocx } from "./fixtures.mjs";
+import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeTableDocx, makeVmlDocx, makeWordArtDocx, makeTabsDocx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -276,6 +276,25 @@ test("DOCX: drawings, watermarks, objects and form boxes of older versions of Wo
   await expect(frame.locator(".page-border")).toHaveCSS("border-left-style", "double");
 });
 
+test("DOCX: bent words, drawings from PowerPoint and borders of pictures", async ({ page }) => {
+  await open(page, "art.docx", await makeWordArtDocx());
+  await expect(page.locator("#tools")).toBeVisible();
+  const frame = frameOf(page);
+  // The words are a picture; those that can be searched are there too, unseen.
+  await expect(frame.locator(".shape > img")).toHaveCount(2);
+  for (const image of await frame.locator(".shape > img").all()) await expect.poll(() => image.evaluate((node) => node.naturalWidth)).toBeGreaterThan(300);
+  await expect(frame.locator(".shape-text.bent")).toHaveText(["Bent words", "Old arch"]);
+  await expect(frame.locator(".bent span").first()).toHaveCSS("color", "rgba(0, 0, 0, 0)");
+  const canvas = frame.locator(".shape", { has: page.locator('[fill="#abcdef"]') }).first();
+  await expect(canvas).toContainText("Pasted");
+  await expect(canvas.locator("span", { hasText: "Pasted" }).first()).toHaveCSS("font-size", "32px");
+  // Twelve points wide, 24 points from the edge of the page.
+  await expect(frame.locator(".page-border > div")).toHaveCount(4);
+  await expect(frame.locator(".page-border > div").first()).toHaveCSS("height", "16px");
+  await page.fill("#findInput", "bent words");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
+});
+
 test("DOCX: text after a tab is at its stop", async ({ page }) => {
   await open(page, "tabs.docx", await makeTabsDocx());
   await expect(page.locator("#tools")).toBeVisible();
@@ -506,6 +525,19 @@ test.describe("drawings", () => {
     if (readable()) expect((await drawingsOf(page)).split(">Drawn<")).toHaveLength(3);
   });
 
+  test("PPTX: a chart gets the title and the background that PowerPoint gives it", async ({ page }) => {
+    await open(page, "chart.pptx", await makePptx(["Opening"], { chart: true }));
+    const chart = frameOf(page).locator(".page canvas").first();
+    // The title is the only thing in red.
+    await expect.poll(() => chart.evaluate((canvas) => {
+      const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      let count = 0;
+      for (let at = 0; at < data.length; at += 4) if (data[at] > 200 && data[at + 1] < 60 && data[at + 2] < 60 && data[at + 3] > 200) count += 1;
+      return count;
+    })).toBeGreaterThan(50);
+    await expect(frameOf(page).locator('.page svg stop[stop-color="#FFFFCC" i]')).not.toHaveCount(0);
+  });
+
   test("ODT: charts are drawn from their numbers", async ({ page }) => {
     await open(page, "chart.odt", await makeOdt({ chart: true }));
     const pictures = frameOf(page).locator("img");
@@ -714,6 +746,19 @@ test("ODP: slides, shapes, exact search, links between slides and presentation",
   await expect(frame.locator(".page.shown")).toContainText("Opening");
   await frame.locator(".scroller").press("ArrowRight");
   await expect(frame.locator(".page.shown")).toContainText("Line 1");
+});
+
+test("ODP: embedded sheets show the part that is seen, and words are bent", async ({ page }) => {
+  await open(page, "embedded.odp", await makeOdp({ embedded: true }));
+  const slide = frameOf(page).locator(".page").first();
+  const sheet = slide.locator(".embedded");
+  await expect(sheet.locator("tr")).toHaveText(["Pears31", "Plums42"]);
+  await expect(sheet.locator("td p").nth(1)).toHaveCSS("text-align", "right");
+  // Seen at twice its size.
+  const [row, frame] = await Promise.all([sheet.locator("tr").first(), sheet].map((item) => item.boundingBox()));
+  expect(Math.abs(row.height / frame.height - 0.5)).toBeLessThan(0.03);
+  await expect(slide.locator(".bent")).toHaveText("Bent words");
+  await expect.poll(() => slide.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
 });
 
 test("RTF: text, tables, notes, pages and links", async ({ page }) => {

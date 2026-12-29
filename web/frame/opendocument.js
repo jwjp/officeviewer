@@ -2,12 +2,14 @@
 // paragraphs, lists, tables, pictures and shapes.
 import JSZip from "jszip";
 import { chartToSvg } from "./chart.js";
+import { embeddedPicture } from "./embedded.js";
 import { fillCss } from "./fill.js";
 import { problem } from "./flow-view.js";
 import { isMetafile, metafileUrl } from "./metafile.js";
 import { formatNumber } from "./numbering.js";
 import { readOdfChart } from "./odf-chart.js";
 import { fitPath, shapeOutline } from "./shapes.js";
+import { bendText } from "./word-art.js";
 
 const UNITS = { in: 96, inch: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, px: 1 };
 export const px = (length) => {
@@ -193,6 +195,7 @@ export class Converter {
     if (on("overline")) lines.push("overline");
     if (on("line-through")) lines.push("line-through");
     if (lines.length) style.textDecorationLine = lines.join(" ");
+    else if (props["style:text-underline-style"] === "none") style.textDecorationLine = "none";
     if (on("underline")) {
       const kind = props["style:text-underline-style"];
       style.textDecorationStyle = props["style:text-underline-type"] === "double" ? "double"
@@ -363,7 +366,22 @@ export class Converter {
     const before = element.childNodes.length;
     this.inline(node, element);
     // A line is as tall as the text in it, not as the paragraph's usual size.
-    const runs = [...element.childNodes].slice(before);
+    let runs = [...element.childNodes].slice(before);
+    // Lines of a paragraph go to its runs, as a run cannot take away those around it.
+    if (style.textDecorationLine && style.textDecorationLine !== "none") {
+      const { textDecorationLine, textDecorationStyle, textDecorationColor } = style;
+      style.textDecoration = "";
+      runs = runs.map((run) => {
+        let holder = run;
+        if (run.nodeType === Node.TEXT_NODE) {
+          holder = make("span");
+          run.replaceWith(holder);
+          holder.append(run);
+        }
+        if (holder.matches("span:not([class]), a") && !holder.style.textDecorationLine) Object.assign(holder.style, { textDecorationLine, textDecorationStyle, textDecorationColor });
+        return holder;
+      });
+    }
     const sizes = runs.map((run) => (run.tagName === "SPAN" && run.textContent ? px(run.style.fontSize) : undefined));
     if (sizes.length && sizes.every(Boolean)) style.fontSize = `${Math.max(...sizes)}px`;
     if (!element.textContent && !element.querySelector("img, .tab, .missing, br")) element.append(make("br"));
@@ -604,6 +622,8 @@ export class Converter {
     setBox(cell.style, props);
     cell.style.verticalAlign = { middle: "middle", bottom: "bottom" }[props["style:vertical-align"] ?? props["draw:textarea-vertical-align"]] ?? "top";
     this.withStyles(chain, () => this.blocks(source, this.into(cell)));
+    // The cell has the borders already.
+    if (this.shapeText) for (const paragraph of cell.children) paragraph.style.border = paragraph.style.padding = "";
     row.append(cell);
   }
 
@@ -759,6 +779,7 @@ export class Converter {
     const images = kids(node, "draw:image").map((image) => image.getAttribute("xlink:href")).filter(Boolean);
     this.pictures.push(this.picture(object, images, width, height).then((picture) => {
       if (picture) {
+        if (picture.className === "embedded") this.fill(box, props, width, height);
         const words = (kid(node, "svg:desc") ?? kid(node, "svg:title"))?.textContent.trim();
         if (picture.tagName === "IMG") picture.alt = words ?? "";
         const mirror = props["style:mirror"] ?? "";
@@ -789,10 +810,13 @@ export class Converter {
   }
 
   async picture(object, images, width, height) {
+    let content;
     if (object) {
-      const source = await this.zip.file(`${object.replace(/^\.\/|\/$/g, "")}/content.xml`)?.async("string");
+      const folder = object.replace(/^\.\/|\/$/g, "");
+      const source = await this.zip.file(`${folder}/content.xml`)?.async("string");
       const root = source && new DOMParser().parseFromString(source.replace(/^\ufeff/, ""), "application/xml").documentElement;
       if (root?.localName === "math") return equation(root);
+      content = root && { folder, content: root };
       const chart = root?.getElementsByTagName("chart:chart").length ? chartPicture(root, width, height) : null;
       if (chart) return chart;
     }
@@ -807,7 +831,10 @@ export class Converter {
         return image;
       } catch { /* Damaged: the next form may be fine. */ }
     }
-    return null;
+    return content ? embeddedPicture(Converter, { ...content, zip: this.zip, read, width, height }).catch((error) => {
+      console.warn("An embedded document could not be drawn", error);
+      return null;
+    }) : null;
   }
 
   /** Only pictures inside the file have an address. */
@@ -909,7 +936,8 @@ export class Converter {
   /** Shapes with an outline: rectangles, ellipses, polygons and custom shapes. */
   drawn(node, box, { chain, props, width = 0, height = 0, text = node }) {
     const { parts, area, own } = this.outline(node, width, height);
-    this.draw(box, parts, { ...props, ...own }, width, height);
+    const isBent = kid(node, "draw:enhanced-geometry")?.getAttribute("draw:text-path") === "true";
+    if (!isBent) this.draw(box, parts, { ...props, ...own }, width, height);
     const inner = make("span", "shape-text");
     const [left, top, right, bottom] = area ?? [0, 0, width, height];
     const middle = { middle: "center", bottom: "end" }[props["draw:textarea-vertical-align"]] ?? "start";
@@ -930,7 +958,22 @@ export class Converter {
     }
     this.withStyles(chain, () => this.blocks(text, { ...this.into(words), float() {} }));
     inner.append(words);
+    if (isBent) {
+      inner.classList.remove("shrink");
+      inner.dataset.bend = JSON.stringify({ paths: parts.flatMap(({ d }) => d.match(/M[^M]+/g) ?? []), w: width, h: height, isFitted: true, ...this.letterPaint(props) });
+    }
     if (words.childElementCount) box.append(inner);
+  }
+
+  /** Bent words have the fill and the lines of their shape. */
+  letterPaint(props) {
+    const source = props["draw:fill"] === "gradient" && this.styles.common.get(`draw:gradient ${props["draw:fill-gradient-name"]}`);
+    const ends = !source ? [] : ["start", "end"].map((side) => source.getAttribute(`draw:${side}-color`));
+    const isDrawn = (props["draw:stroke"] ?? "solid") !== "none";
+    return {
+      fill: props["draw:fill"] === "none" ? "none" : props["draw:fill-color"] ?? "#729fcf", stops: ends.length && ends.every(Boolean) ? { list: [[0, ends[0]], [100, ends[1]]] } : undefined,
+      stroke: isDrawn ? props["svg:stroke-color"] ?? "#3465a4" : undefined, strokeWidth: isDrawn ? Math.max(0.5, px(props["svg:stroke-width"]) || 0) : undefined,
+    };
   }
 
   /** Text inside takes its style from `chain`, in presentations. */
@@ -1035,6 +1078,11 @@ async function read(zip, name) {
   const root = new DOMParser().parseFromString(text.replace(/^\ufeff/, ""), "application/xml");
   if (root.querySelector("parsererror")) throw problem("damaged");
   return root.documentElement;
+}
+
+/** Bends the words that follow a curve, once they are in the page. */
+export function bendWords(root) {
+  for (const node of root.querySelectorAll("[data-bend]")) bendText(node, JSON.parse(node.dataset.bend));
 }
 
 /** Opens the parts every OpenDocument file has. */

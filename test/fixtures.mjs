@@ -98,8 +98,8 @@ export function makeLongDocx(paragraphs, rows, lines = 0, { wide = 4000, end = "
   });
 }
 
-/** `drawing` adds a Windows drawing and an object whose picture only older versions of PowerPoint name. */
-export function makePptx(texts, { drawing = false } = {}) {
+/** `chart` adds a chart with a title without words and a gradient behind it, `drawing` a Windows drawing and an object whose picture only older versions of PowerPoint name. */
+export function makePptx(texts, { drawing = false, chart = false } = {}) {
   const p = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
   const tree = (shapes) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld>`;
   const shape = (text) =>
@@ -127,6 +127,15 @@ export function makePptx(texts, { drawing = false } = {}) {
     files[`ppt/slides/slide${index + 1}.xml`] = `${XML}<p:sld ${p}>${tree(shape(text))}</p:sld>`;
     files[`ppt/slides/_rels/slide${index + 1}.xml.rels`] = relationships([["rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"]]);
   });
+  if (chart) {
+    const [slide, rels] = ["ppt/slides/slide1.xml", "ppt/slides/_rels/slide1.xml.rels"];
+    const list = (kind, value) => `<c:${kind}><c:${kind === "cat" ? "strRef" : "numRef"}><c:f>x</c:f><c:${kind === "cat" ? "str" : "num"}Cache><c:ptCount val="1"/><c:pt idx="0"><c:v>${value}</c:v></c:pt></c:${kind === "cat" ? "str" : "num"}Cache></c:${kind === "cat" ? "strRef" : "numRef"}></c:${kind}>`;
+    files[slide] = files[slide].replace("<p:sld ", `<p:sld xmlns:r="${REL}" `).replace("</p:spTree>", '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="914400" y="2286000"/><a:ext cx="6096000" cy="3810000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId5"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree>');
+    files[rels] = files[rels].replace("</Relationships>", `<Relationship Id="rId5" Type="${REL}/chart" Target="../charts/chart1.xml"/></Relationships>`);
+    files["ppt/charts/chart1.xml"] = `${XML}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="2400" b="1"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr></c:title><c:autoTitleDeleted val="0"/>` +
+      `<c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>x</c:f><c:strCache><c:pt idx="0"><c:v>Sales</c:v></c:pt></c:strCache></c:strRef></c:tx><c:spPr><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></c:spPr>${list("cat", "Q1")}${list("val", 5)}</c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart>` +
+      '<c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFCC"/></a:gs><a:gs pos="100000"><a:srgbClr val="CCFFCC"/></a:gs></a:gsLst><a:lin ang="5400000"/></a:gradFill></c:spPr></c:chartSpace>';
+  }
   if (drawing) {
     const link = (id, kind, target) => `<Relationship Id="${id}" Type="${REL}/${kind}" Target="${target}"/>`;
     const frame = (x) => `<a:off x="${x}" y="2743200"/><a:ext cx="2743200" cy="1828800"/>`;
@@ -246,9 +255,9 @@ export async function makeEpub({ encrypted = false, fonts = false } = {}) {
 
 export const makeZip = zip;
 
-/** Three slides: a background, a master with a page number, a formula-driven triangle, tall text and links. */
-export function makeOdp() {
-  const names = { office: "office", style: "style", text: "text", draw: "drawing", presentation: "presentation", fo: "xsl-fo-compatible", svg: "svg-compatible" };
+/** `embedded` adds a sheet, seen from its third row, and bent words. Three slides: a background, a master with a page number, a formula-driven triangle, tall text and links. */
+export function makeOdp({ embedded = false } = {}) {
+  const names = { office: "office", style: "style", text: "text", draw: "drawing", presentation: "presentation", fo: "xsl-fo-compatible", svg: "svg-compatible", table: "table", config: "config" };
   const ns = `${Object.entries(names).map(([key, name]) => `xmlns:${key}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:xlink="http://www.w3.org/1999/xlink"`;
   const box = (body, attributes = "", height = 2, top = 2) =>
     `<draw:frame ${attributes} svg:x="2cm" svg:y="${top}cm" svg:width="12cm" svg:height="${height}cm"><draw:text-box>${body}</draw:text-box></draw:frame>`;
@@ -275,6 +284,16 @@ export function makeOdp() {
       slide("End", box("<text:p>끝 발표</text:p>") + box(link("#Start", "back to start"), "", 2, 8)) +
       "</office:presentation></office:body></office:document-content>",
   };
+  if (embedded) {
+    const row = (text, value) => `<table:table-row table:style-name="R"><table:table-cell office:value-type="string"><text:p>${text}</text:p></table:table-cell><table:table-cell office:value-type="float"><text:p>${value}</text:p></table:table-cell></table:table-row>`;
+    const setting = (name, value) => `<config:config-item config:name="VisibleArea${name}">${value}</config:config-item>`;
+    archive["Object 1/settings.xml"] = `<office:document-settings ${ns}>${setting("Top", 2000)}${setting("Left", 0)}${setting("Width", 6000)}${setting("Height", 2000)}</office:document-settings>`;
+    archive["Object 1/styles.xml"] = `<office:document-styles ${ns}/>`;
+    archive["Object 1/content.xml"] = `<office:document-content ${ns}><office:automatic-styles><style:style style:name="C" style:family="table-column"><style:table-column-properties style:column-width="3cm"/></style:style><style:style style:name="R" style:family="table-row"><style:table-row-properties style:row-height="1cm"/></style:style></office:automatic-styles>` +
+      `<office:body><office:spreadsheet><table:table table:name="A"><table:table-column table:style-name="C" table:number-columns-repeated="2"/>${row("Unseen", 1)}${row("Above", 2)}${row("Pears", 31)}${row("Plums", 42)}${row("Below", 5)}</table:table></office:spreadsheet></office:body></office:document-content>`;
+    archive["content.xml"] = archive["content.xml"].replace("</draw:page>", '<draw:frame svg:x="15cm" svg:y="2cm" svg:width="12cm" svg:height="4cm"><draw:object xlink:href="./Object 1"/></draw:frame>' +
+      '<draw:custom-shape draw:style-name="Shape" svg:x="16cm" svg:y="8cm" svg:width="8cm" svg:height="4cm"><text:p>Bent words</text:p><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="fontwork-slant-up" draw:text-path="true" draw:enhanced-path="M 0 9600 L 21600 0 N M 0 21600 L 21600 12000 N"/></draw:custom-shape></draw:page>');
+  }
   const file = new JSZip();
   for (const [name, body] of Object.entries(archive)) file.file(name, body, { compression: name === "mimetype" ? "STORE" : "DEFLATE" });
   return file.generateAsync({ type: "nodebuffer" });
@@ -372,6 +391,24 @@ export function makeShapesDocx() {
         shape(frame(0, 0, 1905000, 952500, ' rot="5400000"'), "roundRect", fill('<a:srgbClr val="CD12AB"/>'), text("Round one") + `<w:p><w:r><w:t>Tab</w:t><w:tab/><w:t>after</w:t></w:r></w:p>`)) +
       `<w:tbl><w:tr><w:tc><w:sdt><w:sdtContent>${text("Filled in")}</w:sdtContent></w:sdt></w:tc></w:tr></w:tbl>${text("The end.")}` +
       '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>',
+  });
+}
+
+/** Words bent in the two forms Word has had, a drawing pasted from PowerPoint and borders of small pictures. */
+export function makeWordArtDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const names = `xmlns:w="${w}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml"`;
+  const size = (wide, high) => `<a:off x="0" y="0"/><a:ext cx="${wide}" cy="${high}"/>`;
+  const drawing = (body) => `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="3810000" cy="952500"/><wp:docPr id="1" name="a"/><a:graphic><a:graphicData uri="x">${body}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const border = (side) => `<w:${side} w:val="stars" w:sz="12" w:space="24" w:color="auto"/>`;
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"]]),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/document.xml": `${XML}<w:document ${names}><w:body>` +
+      drawing(`<wps:wsp><wps:spPr><a:xfrm>${size(3810000, 952500)}</a:xfrm><a:prstGeom prst="rect"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:rPr><w:color w:val="12AB34"/></w:rPr><w:t>Bent words</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr><a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp></wps:bodyPr></wps:wsp>`) +
+      drawing(`<lc:lockedCanvas xmlns:lc="http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas"><a:grpSpPr><a:xfrm>${size(3810000, 952500)}<a:chOff x="0" y="0"/><a:chExt cx="3810000" cy="952500"/></a:xfrm></a:grpSpPr><a:sp><a:spPr><a:xfrm>${size(1905000, 952500)}</a:xfrm><a:prstGeom prst="ellipse"/><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill></a:spPr><a:txSp><a:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="2400" b="1"/><a:t>Pasted</a:t></a:r></a:p></a:txBody></a:txSp></a:sp></lc:lockedCanvas>`) +
+      '<w:p><w:r><w:pict><v:shapetype id="_x0000_t144" coordsize="21600,21600" path="m,10800c,,21600,,21600,10800e"/><v:shape type="#_x0000_t144" style="width:300pt;height:75pt" fillcolor="#ab12cd" stroked="f"><v:textpath style="font-family:&quot;Arial&quot;" string="Old arch"/></v:shape></w:pict></w:r></w:p>' +
+      `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:pgBorders w:offsetFrom="page">${["top", "left", "bottom", "right"].map(border).join("")}</w:pgBorders></w:sectPr></w:body></w:document>`,
   });
 }
 

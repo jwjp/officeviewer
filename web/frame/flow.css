@@ -69,3 +69,6 @@
 .docx .shape-text { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; }
 .docx .shape.grows > .shape-text { position: relative; min-height: inherit; }
 .docx .shape > svg { min-width: 1px; min-height: 1px; }
+
+/* Bent words are drawn as a picture. These letters can be found and selected. */
+.docx :is(.bent, .bent *) { color: transparent !important; }

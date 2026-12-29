@@ -1,6 +1,7 @@
 // Drawings of Word 2007 and older (VML), read into the form that docx-shapes.js
 // draws. They also hold watermarks and the pictures of embedded objects.
 import { at, kid } from "./drawing-ml.js";
+import { isStraight } from "./word-art.js";
 
 const POINT = 4 / 3;
 const UNITS = { pt: POINT, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pc: 16, px: 1 };
@@ -206,7 +207,13 @@ export class VmlReader {
     if (words) {
       const font = styleOf(kid(node, "textpath"));
       const own = (name) => font.get(name)?.replace(/^["']|["']$/g, "");
-      model.art = { words, family: own("font-family")?.replace(/&quot;/g, ""), bold: own("font-weight") === "bold", italic: own("font-style") === "italic" };
+      const [isBold, isItalic] = [own("font-weight") === "bold", own("font-style") === "italic"];
+      // The outline of the type holds the lines between which the words are bent.
+      const paths = type?.getAttribute("path") ? outlineOf(node, type, w, h).match(/M[^M]+/g) : null;
+      model.art = {
+        words, family: own("font-family")?.replace(/&quot;/g, ""), bold: isBold, italic: isItalic, weight: isBold ? "bold" : undefined, style: isItalic ? "italic" : undefined,
+        paths: paths && !isStraight(paths, w, h) ? paths : null, color: base, opacity,
+      };
     } else model.d = outlineOf(node, type, w, h);
     if (id) {
       model.picture = this.picture(id, w, h);

@@ -16,3 +16,6 @@
 .odp .background { position: absolute; inset: 0; }
 .odp ::highlight(find), .odp ::highlight(find-current) { color: #000; }
 .presenting .odp ::highlight(find), .presenting .odp ::highlight(find-current) { background-color: transparent; color: inherit; }
+
+/* Bent words are drawn as a picture. These letters can be found and selected. */
+:is(.bent, .bent *) { color: transparent !important; }

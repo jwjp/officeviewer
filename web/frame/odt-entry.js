@@ -1,7 +1,7 @@
 // Turns an OpenDocument text file into sheets of HTML.
 import { FlowView, problem, settle } from "./flow-view.js";
 import { formatNumber } from "./numbering.js";
-import { Converter, kid, make, openPackage, px, setBox } from "./opendocument.js";
+import { Converter, bendWords, kid, make, openPackage, px, setBox } from "./opendocument.js";
 import { splitLongPages } from "./paginate.js";
 import { runFrame } from "./runtime.js";
 import { setTabs } from "./tabs.js";
@@ -236,6 +236,7 @@ runFrame(async (bytes, root, hooks) => {
   await converter.finish(view.body);
   await settle(view.body);
   for (const edge of view.body.querySelectorAll("header, footer")) setTabs(edge, converter.tabDistance());
+  bendWords(view.body);
   view.start();
   const levelOf = (node) => (node.dataset.level === undefined ? undefined : Number(node.dataset.level));
   return { view, outline: view.outline(levelOf) };
