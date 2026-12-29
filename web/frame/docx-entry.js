@@ -1,7 +1,7 @@
 import { renderAsync } from "docx-preview";
 import JSZip from "jszip";
 import { prepareDocx } from "./docx-prepare.js";
-import { FlowView, settle } from "./flow-view.js";
+import { FlowView, problem, settle } from "./flow-view.js";
 import { splitLongPages } from "./paginate.js";
 import { runFrame } from "./runtime.js";
 
@@ -87,6 +87,9 @@ runFrame(async (bytes, root, hooks) => {
     // Embedded HTML parts are arbitrary web content; leave them out.
     renderAltChunks: false,
     renderComments: false,
+  }).catch((error) => {
+    // How the browser starts its report on broken XML.
+    throw /^This page contains the following errors/.test(error?.message ?? error) ? problem("damaged") : error;
   });
   // What the renderer writes for a picture that is not in the file.
   for (const image of view.body.querySelectorAll('img[src="null"]')) image.removeAttribute("src");

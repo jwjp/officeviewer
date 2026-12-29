@@ -52,7 +52,7 @@
 @media print {
   html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
   #stage, .scroller.flow { height: auto; overflow: visible; padding: 0; background: #fff; }
-  .flow-body section.sheet { margin: 0; box-shadow: none; break-after: page; }
+  .flow-body section.sheet { margin: 0; box-shadow: none; break-after: page; content-visibility: visible !important; }
   .flow-body section.sheet:last-child { break-after: auto; }
   .flow-body section.epub.flowing { width: auto; min-height: 0; padding: 0; contain: none; }
 }

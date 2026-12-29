@@ -194,6 +194,27 @@ test("DOCX: pages, contents, search and links stay in the sandbox", async ({ pag
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/docx");
 });
 
+test("DOCX: only visible pages of a long document are laid out, and wide tables stay whole", async ({ page }) => {
+  await open(page, "book.docx", await makeLongDocx(900, 80, 0, { wide: 14000 }));
+  await expect(page.locator("#tools")).toBeVisible();
+  const frame = frameOf(page);
+  const read = () => frame.locator(".flow-body").evaluate((body) => [...body.querySelectorAll("section.sheet")].map((sheet) => ({
+    height: sheet.offsetHeight, skipped: sheet.style.contentVisibility === "auto", table: Boolean(sheet.querySelector("table")),
+  })));
+  const before = await read();
+  expect(before.length).toBeGreaterThan(30);
+  // Skipping would cut off a table that is wider than the paper.
+  for (const { skipped, table } of before) expect(skipped).toBe(!table);
+  await page.fill("#findInput", "The end.");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
+  await expect(page.locator("#pageInput")).toHaveValue(String(before.length));
+  await page.fill("#pageInput", "20");
+  await page.press("#pageInput", "Enter");
+  await expect(page.locator("#pageInput")).toHaveValue("20");
+  await expect.poll(() => frame.locator("section.sheet").nth(19).evaluate((sheet) => Math.round(sheet.getBoundingClientRect().top))).toBe(16);
+  expect(await read()).toEqual(before);
+});
+
 test("DOCX: a document without saved breaks is split into pages", async ({ page }) => {
   await open(page, "long.docx", await makeLongDocx(120, 80, 150));
   await expect(page.locator("#tools")).toBeVisible();
@@ -737,6 +758,8 @@ test("unsupported and broken files explain themselves", async ({ page }) => {
   await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "", buffer: Buffer.from("HWP Document File V3.00 \x1a broken") });
   // The HWP engine is large, and here it is loaded for the first time.
   await expect(page.locator("#problemDetails")).toBeVisible({ timeout: 20000 });
+  await page.setInputFiles("#fileInput", { name: "c.docx", mimeType: "", buffer: await makeLongDocx(1, 1, 0, { end: "" }) });
+  await expect(page.locator("#problemText")).toContainText("The file is damaged");
   await page.setInputFiles("#fileInput", { name: "b.pdf", mimeType: "", buffer: makePdf(["Works"]) });
   await expect(page.locator("#pageCount")).toHaveText("/ 1");
   await expect(page.locator("#problem")).toBeHidden();
