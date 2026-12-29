@@ -670,6 +670,39 @@ test("the desktop app explains missing files and keeps the document on F5", asyn
   expect(await page.evaluate(() => localStorage.getItem("officeview.places"))).toBeNull();
 });
 
+test("a page that goes away while it is drawn again is no error", async ({ page }) => {
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(error.message));
+  await page.goto("/");
+  const drawn = await page.evaluate(async () => {
+    const { PagedView } = await import(new URL("paged-view.js", document.querySelector('script[src$="app.js"]').src));
+    let count = 0;
+    const root = document.createElement("div");
+    root.style.cssText = "position:fixed;inset:0";
+    document.body.append(root);
+    const view = new PagedView(root, {
+      pageCount: 1,
+      fit: "raster",
+      sizeOf: () => ({ width: 100, height: 100 }),
+      renderPage() {
+        count += 1;
+        let stop;
+        const ready = count === 1 ? Promise.resolve() : new Promise((_, reject) => { stop = () => reject(new Error("stopped")); });
+        return { element: document.createElement("canvas"), ready, dispose: () => stop?.() };
+      },
+    });
+    const until = async (done) => { while (!done()) await new Promise((resolve) => setTimeout(resolve, 10)); };
+    await until(() => view.mounted.get(0)?.drawing);
+    view.setZoom(2);
+    await until(() => count === 2);
+    view.unmount(0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    root.remove();
+    return count;
+  });
+  expect(drawn).toBe(2);
+});
+
 test("printing draws every page and cleans up", async ({ page }) => {
   await page.addInitScript(() => {
     window.print = () => {
