@@ -2,6 +2,7 @@ import { renderAsync } from "docx-preview";
 import JSZip from "jszip";
 import { prepareDocx } from "./docx-prepare.js";
 import { FlowView, problem, settle } from "./flow-view.js";
+import { numberPages } from "./page-fields.js";
 import { splitLongPages } from "./paginate.js";
 import { runFrame } from "./runtime.js";
 
@@ -78,7 +79,7 @@ runFrame(async (bytes, root, hooks) => {
   const view = new FlowView(root, hooks);
   const archive = await JSZip.loadAsync(bytes);
   const paged = await hasSavedPages(archive);
-  const { changed, math, alt, widths } = await prepareDocx(archive);
+  const { changed, math, alt, widths, fields, sections } = await prepareDocx(archive);
   if (changed) bytes = await archive.generateAsync({ type: "uint8array" });
   const model = await renderAsync(bytes, view.body, view.styles, {
     className: "docx",
@@ -103,6 +104,7 @@ runFrame(async (bytes, root, hooks) => {
     // Word's own breaks win; only pages that clearly overflow are split again.
     tolerance: paged ? 0.15 : 0,
   });
+  numberPages([...view.body.querySelectorAll("section.sheet")], fields, sections);
   view.start();
   return { view, outline: view.outline(levelOf) };
 });

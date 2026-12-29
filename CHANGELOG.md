@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Long DOCX, ODT and RTF documents open and zoom faster.
+- DOCX: page numbers and page counts are those of the page, instead of the one the file was saved with.
 - Says that a DOCX file is damaged when its XML is broken.
 
 ## 0.1.7 - 2026-12-29
