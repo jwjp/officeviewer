@@ -480,6 +480,14 @@ test.describe("drawings", () => {
     for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<", ">오름세<", ">y = 4x<", 'stroke="#ab12cd"']) expect(drawings).toContain(text);
   });
 
+  test("PPTX: Windows drawings, also of old embedded objects", async ({ page }) => {
+    await open(page, "drawings.pptx", await makePptx(["Opening"], { drawing: true }));
+    const pictures = frameOf(page).locator(".page img");
+    await expect(pictures).toHaveCount(2);
+    for (const picture of await pictures.all()) await expect.poll(() => picture.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+    if (readable()) expect((await drawingsOf(page)).split(">Drawn<")).toHaveLength(3);
+  });
+
   test("ODT: charts are drawn from their numbers", async ({ page }) => {
     await open(page, "chart.odt", await makeOdt({ chart: true }));
     const pictures = frameOf(page).locator("img");
