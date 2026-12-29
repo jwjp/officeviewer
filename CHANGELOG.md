@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Long DOCX, ODT and RTF documents open and zoom faster.
+- Says that a DOCX file is damaged when its XML is broken.
+
 ## 0.1.7 - 2026-12-29
 
 - Links and contents of PDF documents lead to the exact place, and `Alt+Left` or the arrow button leads back.

@@ -41,8 +41,34 @@ export class FlowView {
     addZoomGestures(this.scroller, this);
     // A picture without a description is not worth a mention to a screen reader.
     for (const image of this.body.querySelectorAll("img:not([alt])")) image.alt = "";
+    this.skipHidden();
     this.setZoom("width");
     this.report();
+  }
+
+  /**
+   * Lets the browser lay out the pages of a long document only when they come
+   * into view. It also cuts off what is outside of such a page, so pages with
+   * wide tables or pictures over their edge are left as they are.
+   */
+  skipHidden() {
+    if (this.flowing || this.sections.length < 30) return;
+    const heights = this.sections.map((section) => {
+      const box = section.getBoundingClientRect();
+      const isOver = section.scrollWidth > section.clientWidth || section.scrollHeight > section.clientHeight
+        || [...section.querySelectorAll("*")].some((element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          return width && height && (left < box.left - 1 || top < box.top - 1);
+        });
+      if (isOver) return null;
+      const { paddingTop, paddingBottom } = getComputedStyle(section);
+      return section.offsetHeight - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom);
+    });
+    this.sections.forEach((section, index) => {
+      if (heights[index] === null) return;
+      section.style.contentVisibility = "auto";
+      section.style.containIntrinsicBlockSize = `${heights[index]}px`;
+    });
   }
 
   setZoom(value) {
