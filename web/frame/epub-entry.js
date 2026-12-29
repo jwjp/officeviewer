@@ -18,7 +18,7 @@ const isRemote = (href) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(href);
 const NOTHING = "data:,";
 
 /** Splits a reference into a path inside the book and a fragment. */
-export function resolvePath(base, href) {
+function resolvePath(base, href) {
   const [path, fragment = ""] = href.split("#", 2);
   const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
   if (!path) return { path: base, id: decode(fragment) };

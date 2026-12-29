@@ -389,7 +389,7 @@ test.describe("drawings", () => {
   test("DOCX: charts and Windows drawings become pictures", async ({ page }) => {
     await open(page, "drawings.docx", await makeDrawingDocx());
     const pictures = frameOf(page).locator("section.docx img");
-    await expect(pictures).toHaveCount(2);
+    await expect(pictures).toHaveCount(3);
     for (const index of [0, 1]) await expect.poll(() => pictures.nth(index).evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
     if (!readable()) return;
     const drawings = await drawingsOf(page);

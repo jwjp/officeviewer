@@ -323,6 +323,10 @@ export function makeDrawingDocx() {
     "word/document.xml": `${XML}<w:document xmlns:w="${w}" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +
       frame('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId1"/>', "http://schemas.openxmlformats.org/drawingml/2006/chart") +
       frame('<pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3810000" cy="1905000"/></a:xfrm></pic:spPr></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      frame('<pic:pic><pic:nvPicPr/><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="ma"><pic:blipFill><a:blip r:embed="rId9"/></pic:blipFill></mc:Choice>' +
+        '<mc:Fallback><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill></mc:Fallback></mc:AlternateContent><pic:spPr/></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      frame('<pic:pic><pic:spPr/></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      frame('<pic:pic><pic:blipFill><a:blip r:link="rId9"/></pic:blipFill><pic:spPr/></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
       "</w:body></w:document>",
   });
 }
