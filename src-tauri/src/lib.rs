@@ -104,14 +104,16 @@ fn remember(store: &Path, path: &Path) -> std::io::Result<()> {
     std::fs::rename(draft, store)
 }
 
+/// The page has its own words for "missing" and "tooLarge".
 fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
-    let size = std::fs::metadata(path)
-        .map_err(|error| error.to_string())?
-        .len();
-    if size > MAX_FILE_BYTES {
-        return Err("The file exceeds the 200 MB limit".into());
+    let explain = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::NotFound => "missing".into(),
+        _ => error.to_string(),
+    };
+    if std::fs::metadata(path).map_err(explain)?.len() > MAX_FILE_BYTES {
+        return Err("tooLarge".into());
     }
-    std::fs::read(path).map_err(|error| error.to_string())
+    std::fs::read(path).map_err(explain)
 }
 
 #[tauri::command]
@@ -123,7 +125,10 @@ fn startup_document(startup: State<'_, Startup>, allowed: State<'_, Allowed>) ->
 #[tauri::command(async)]
 fn pick_document(allowed: State<'_, Allowed>) -> Result<Option<Document>, String> {
     let Some(path) = rfd::FileDialog::new()
-        .add_filter("PDF, HWP, HWPX, DOCX, ODT, RTF, PPTX, ODP, EPUB", EXTENSIONS)
+        .add_filter(
+            "PDF, HWP, HWPX, DOCX, ODT, RTF, PPTX, ODP, EPUB",
+            EXTENSIONS,
+        )
         .pick_file()
     else {
         return Ok(None);
@@ -297,6 +302,19 @@ mod tests {
         assert_eq!(allowed.add(PathBuf::from("a.pdf")), first);
         assert_eq!(allowed.get(second), Some(PathBuf::from("b.pdf")));
         assert_eq!(allowed.get(2), None);
+    }
+
+    #[test]
+    fn missing_and_large_files_have_their_own_answers() {
+        let path =
+            std::env::temp_dir().join(format!("officeview-large-{}.pdf", std::process::id()));
+        assert_eq!(read_limited(&path), Err("missing".into()));
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_FILE_BYTES + 1).unwrap();
+        assert_eq!(read_limited(&path), Err("tooLarge".into()));
+        file.set_len(3).unwrap();
+        assert_eq!(read_limited(&path), Ok(vec![0; 3]));
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

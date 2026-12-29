@@ -38,6 +38,93 @@ test("PDF: pages, zoom, text search and links", async ({ page }) => {
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/page1");
 });
 
+test("PDF: links lead to their place and there is a way back", async ({ page }) => {
+  await open(page, "jump.pdf", makePdf(["One", "Two", "Three", "Four"], { jump: true, about: true }));
+  await page.selectOption("#zoomSelect", "1");
+  await expect(page.locator("#backButton")).toBeHidden();
+  await page.locator(".page-link").nth(1).click();
+  await expect(page.locator("#pageInput")).toHaveValue("4");
+  // 700 points above the bottom of 792, in pixels, less the space above.
+  const down = () => page.locator(".scroller").evaluate((scroller) => Math.round(scroller.scrollTop - scroller.querySelectorAll(".page")[3].offsetTop));
+  await expect.poll(down).toBe(Math.round((92 * 96) / 72 - 16));
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(page.locator("#pageInput")).toHaveValue("1");
+  await expect(page.locator("#backButton")).toBeHidden();
+
+  await page.click("#infoButton");
+  await expect(page.locator("#infoTitle")).toHaveText("A plain title");
+  await expect(page.locator("#infoAuthor")).toHaveText("Someone");
+  await expect(page.locator("#infoModified")).toContainText("2026");
+});
+
+test("PDF: pages turn with their text, links and previews", async ({ page }) => {
+  await open(page, "turn.pdf", makePdf(["Alpha", "Beta"]));
+  await page.selectOption("#zoomSelect", "1");
+  await page.click("#pagesButton");
+  await page.click("#rotateButton");
+  const first = page.locator(".page").first();
+  await expect.poll(() => first.evaluate((element) => [element.offsetWidth, element.offsetHeight])).toEqual([1056, 816]);
+  await expect.poll(() => first.locator("canvas").evaluate((canvas) => canvas.width > canvas.height)).toBe(true);
+  await expect.poll(() => page.locator(".thumb-page").first().evaluate((box) => box.offsetWidth > box.offsetHeight)).toBe(true);
+  // The link was near the top left and is now near the top right.
+  const link = await first.locator(".page-link").evaluate((element) => [element.offsetLeft / 1056, element.offsetTop / 816]);
+  expect(link[0]).toBeGreaterThan(0.7);
+  expect(link[1]).toBeLessThan(0.3);
+  await page.fill("#findInput", "beta");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
+  await expect(page.locator("#pageInput")).toHaveValue("2");
+  // Text runs downwards.
+  const text = page.locator(".page").nth(1).locator(".textLayer span").first();
+  await expect.poll(async () => { const box = await text.boundingBox(); return box.height > box.width; }).toBe(true);
+});
+
+test("Ctrl and the wheel keep the place under the pointer", async ({ page }) => {
+  await open(page, "long.pdf", makePdf(Array.from({ length: 40 }, (_, index) => `Page ${index + 1}`)));
+  await page.selectOption("#zoomSelect", "1");
+  await page.fill("#pageInput", "38");
+  await page.press("#pageInput", "Enter");
+  await expect(page.locator("#pageInput")).toHaveValue("38");
+  const spot = () => page.evaluate(() => {
+    const element = document.elementsFromPoint(640, 500).find((item) => item.classList.contains("page"));
+    const box = element.getBoundingClientRect();
+    return [Number(element.dataset.page), (500 - box.top) / box.height, (640 - box.left) / box.width];
+  });
+  const before = await spot();
+  await page.mouse.move(640, 500);
+  await page.keyboard.down("Control");
+  for (let step = 0; step < 4; step += 1) await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => Number.parseInt(await page.locator("#zoomNow").textContent(), 10)).toBeGreaterThan(140);
+  const after = await spot();
+  expect(after[0]).toBe(before[0]);
+  expect(Math.abs(after[1] - before[1])).toBeLessThan(0.01);
+  expect(Math.abs(after[2] - before[2])).toBeLessThan(0.01);
+});
+
+test("a document opens where it was left, until the list is forgotten", async ({ page }) => {
+  const [pdf, book] = [makePdf(["One", "Two", "Three", "Four"]), await makeEpub()];
+  await open(page, "a.pdf", pdf);
+  await page.fill("#pageInput", "3");
+  await page.press("#pageInput", "Enter");
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("officeview.places") ?? "[]").map(([, number]) => number));
+  await expect.poll(kept).toEqual([2]);
+  await page.setInputFiles("#fileInput", { name: "b.epub", mimeType: "", buffer: book });
+  await expect(page.locator("#outlineButton")).toBeVisible();
+  await expect(page.locator("#notice")).toBeHidden();
+  await page.fill("#pageInput", "2");
+  await page.press("#pageInput", "Enter");
+  await expect.poll(kept).toEqual([1, 2]);
+  // Neither names nor contents are stored.
+  expect(await page.evaluate(() => localStorage.getItem("officeview.places"))).toMatch(/^\[(\["[\da-f]{24}",\d+,-?[\d.]+\],?)+\]$/);
+  await page.reload();
+  for (const [name, buffer, number] of [["renamed.pdf", pdf, "3"], ["b.epub", book, "2"]]) {
+    await page.setInputFiles("#fileInput", { name, mimeType: "", buffer });
+    await expect(page.locator("#fileName")).toHaveText(name);
+    await expect(page.locator("#pageInput")).toHaveValue(number);
+    await expect(page.locator("#notice")).toHaveText("Continued where you stopped last time.");
+  }
+});
+
 test("PDF: thumbnails move to a page", async ({ page }) => {
   await open(page, "sample.pdf", makePdf(["One", "Two", "Three"]));
   await page.click("#pagesButton");
@@ -57,6 +144,17 @@ for (const format of ["hwp", "hwpx"]) {
     expect(await highlights(page)).toBe(1);
   });
 }
+
+test("HWP: web links open after a question", async ({ page }) => {
+  await open(page, "link.hwp", await makeHwp("여기를 눌러 주세요", { link: { start: 0, end: 3, uri: "https://example.com/hwp" } }));
+  const link = page.locator(".hwp-text .page-link");
+  await expect(link).toHaveCount(1);
+  const [width, all] = await page.locator(".hwp-text").evaluate((layer) => [layer.querySelector("a").offsetWidth, layer.offsetWidth]);
+  expect(width).toBeGreaterThan(10);
+  expect(width).toBeLessThan(all / 4);
+  await link.click();
+  await expect(page.locator("#linkUrl")).toHaveText("https://example.com/hwp");
+});
 
 test("HWP: a protected document asks again after a wrong password", async ({ page }) => {
   await open(page, "secret.hwp", await makeHwp("비밀 문서", { password: "open-sesame" }));
@@ -381,6 +479,18 @@ test("EPUB: chapters keep their own styles and links stay inside the book", asyn
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/epub");
 });
 
+test("EPUB: fonts mixed with the id of the book are used", async ({ page }) => {
+  await open(page, "book.epub", await makeEpub({ fonts: true }));
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  expect(await frameOf(page).locator("#stage").evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].map(({ family, status }) => `${family} ${status}`).sort();
+  })).toEqual(["One loaded", "Two loaded"]);
+  await page.click("#infoButton");
+  await expect(page.locator("#infoTitle")).toHaveText("책 제목");
+  await expect(page.locator("#infoAuthor")).toBeHidden();
+});
+
 test("EPUB: copy-protected books are explained", async ({ page }) => {
   await open(page, "book.epub", await makeEpub({ encrypted: true }));
   await expect(page.locator("#problemText")).toContainText("DRM");
@@ -517,13 +627,18 @@ test("RTF: text, tables, notes, pages and links", async ({ page }) => {
 test("printing draws every page and cleans up", async ({ page }) => {
   await page.addInitScript(() => {
     window.print = () => {
-      window.printed = document.querySelectorAll(".print-page canvas").length;
+      const pages = [...document.querySelectorAll(".print-page")];
+      window.printed = pages.filter((item) => item.querySelector("img").naturalWidth > 1000).length;
+      window.papers = pages.map((item) => getComputedStyle(item).page);
+      window.rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule instanceof CSSPageRule).map((rule) => rule.cssText);
       window.dispatchEvent(new Event("afterprint"));
     };
   });
-  await open(page, "sample.pdf", makePdf(["One", "Two", "Three"]));
+  await open(page, "sample.pdf", makePdf(["One", "Two", "Three"], { wide: true }));
   await page.click("#printButton");
   await expect.poll(() => page.evaluate(() => window.printed)).toBe(3);
+  expect(await page.evaluate(() => window.papers)).toEqual(["sheet-0", "sheet-1", "sheet-0"]);
+  expect(await page.evaluate(() => window.rules.find((rule) => rule.includes("sheet-1")))).toContain("1056px 816px");
   await expect(page.locator(".print-root")).toHaveCount(0);
 });
 

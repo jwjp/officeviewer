@@ -1,13 +1,16 @@
+import { readAbout } from "./about.js";
 import { MAX_FILE_BYTES, detectFormat } from "./formats.js";
 import { applyLanguage, switchLanguage, t } from "./i18n.js";
 import { PagedView } from "./paged-view.js";
-import { shortcutOf } from "./shortcuts.js";
+import { fingerprint, forgetPlaces, keepPlace, placeOf } from "./places.js";
+import { reloadOf, shortcutOf } from "./shortcuts.js";
 import { openOtherLanguage, startSite } from "./site.js";
 
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
 const TITLE = document.title;
 const FRAMED = ["docx", "odt", "rtf", "epub", "pptx", "odp"];
+const SLIDES = ["pptx", "odp"];
 const NOTES = { pdf: "notePdf", hwp: "noteHwp", hwpx: "noteHwp", docx: "noteDocx", odt: "noteOdt", rtf: "noteRtf", epub: "noteEpub", pptx: "notePptx", odp: "noteOdp" };
 
 // The contents cover the document there. The same width is in app.css.
@@ -19,6 +22,7 @@ let problem = null;
 let openToken = 0;
 let noticeTimer = 0;
 let findTimer = 0;
+let placeTimer = 0;
 
 class Problem extends Error {
   constructor(key) {
@@ -39,6 +43,7 @@ async function openDocument(name, read) {
     if (token !== openToken) return;
     if (bytes.length > MAX_FILE_BYTES) throw new Problem("tooLarge");
     const size = bytes.length;
+    const id = await fingerprint(bytes).catch(() => null);
     let found = await detectFormat(bytes);
     if (token !== openToken) return;
     if (found.locked) {
@@ -52,11 +57,16 @@ async function openDocument(name, read) {
     if (found.format.startsWith("hwp")) showBusy(t("loadingHwp"));
     $("viewer").hidden = false;
     $("welcome").hidden = true;
+    const place = id && !SLIDES.includes(found.format) ? placeOf(id) : null;
     const opened = await openView(found.format, bytes);
     if (token !== openToken) return opened.view.destroy();
     view = opened.view;
-    current = { ...current, name, size, format: found.format };
+    current = { ...current, name, size, id, format: found.format, about: opened.about };
     showDocument(opened.outline ?? []);
+    if (place) {
+      view.setPlace(place);
+      notify(t("resumed"));
+    }
   } catch (error) {
     if (token !== openToken) return;
     closeDocument();
@@ -74,19 +84,31 @@ async function openView(format, bytes) {
     onFind: showFind,
     onLink: followLink,
     onKey: runAction,
+    onTrail: ({ possible }) => { $("backButton").hidden = !possible; },
+    onPlace: savePlace,
+    onScroll: () => {
+      clearTimeout(placeTimer);
+      placeTimer = setTimeout(() => { if (view) savePlace(view.place()); }, 300);
+    },
     onDrop: openFile,
     onPageError: ({ page }) => notify(t("pageFailed", { page: page + 1 })),
   };
   if (FRAMED.includes(format)) {
     const { openFramed } = await import("./engines/framed.js");
-    return openFramed(bytes, format, $("viewer"), hooks);
+    // The frame takes the bytes away.
+    const about = await readAbout(bytes, format).catch(() => ({}));
+    return { ...await openFramed(bytes, format, $("viewer"), hooks), about };
   }
   const options = { askPassword, onLink: followLink };
   const doc = format === "pdf"
     ? await (await import("./engines/pdf.js")).openPdf(bytes, options)
     : await (await import("./engines/hwp.js")).openHwp(bytes, options);
-  const outline = await doc.outline().catch(() => []);
-  return { view: new PagedView($("viewer"), doc, hooks), outline };
+  const [outline, about] = await Promise.all([doc.outline().catch(() => []), doc.about().catch(() => ({}))]);
+  return { view: new PagedView($("viewer"), doc, hooks), outline, about };
+}
+
+function savePlace(place) {
+  if (current?.id && place && !SLIDES.includes(current.format)) keepPlace(current.id, place);
 }
 
 const openFile = (file) => openDocument(file.name, async () => {
@@ -104,16 +126,22 @@ async function chooseFile() {
   }
 }
 
-const openPath = ({ id, name }) =>
-  openDocument(name, async () => new Uint8Array(await invoke("read_document", { id })));
+const openPath = ({ id, name }) => openDocument(name, async () => {
+  try {
+    return new Uint8Array(await invoke("read_document", { id }));
+  } catch (error) {
+    throw ["missing", "tooLarge"].includes(error) ? new Problem(error) : error;
+  }
+});
 
 function closeDocument() {
+  clearTimeout(placeTimer);
   view?.destroy();
   view = null;
   current = null;
   problem = null;
   $("viewer").replaceChildren();
-  for (const id of ["viewer", "tools", "outline", "outlineButton", "presentButton", "problem", "welcome"]) $(id).hidden = true;
+  for (const id of ["viewer", "tools", "outline", "outlineButton", "presentButton", "rotateButton", "backButton", "problem", "welcome"]) $(id).hidden = true;
   for (const id of ["pagesButton", "outlineButton"]) $(id).setAttribute("aria-pressed", "false");
   $("findInput").value = "";
   $("findCount").textContent = "";
@@ -133,7 +161,8 @@ function showDocument(outline) {
   if (frame) frame.title = current.name;
   else $("viewer").querySelector(".scroller").setAttribute("aria-label", current.name);
   document.title = `${current.name} - Officeview`;
-  $("presentButton").hidden = !["pptx", "odp"].includes(current.format);
+  $("presentButton").hidden = !SLIDES.includes(current.format);
+  $("rotateButton").hidden = current.format !== "pdf";
   $("pagesButton").hidden = ["docx", "odt", "rtf", "epub"].includes(current.format);
   labelPages();
   $("outlineButton").hidden = outline.length === 0;
@@ -236,8 +265,8 @@ function askPassword(wasWrong) {
   });
 }
 
-function followLink({ url, page }) {
-  if (Number.isInteger(page)) return view?.goTo(page);
+function followLink({ url, page, spot }) {
+  if (Number.isInteger(page)) return view?.goTo({ page, spot });
   if ($("linkDialog").open) return undefined;
   let target = null;
   try { target = new URL(url); } catch { /* Relative links have no base here. */ }
@@ -254,21 +283,30 @@ function showInfo() {
     ? `${Math.max(1, Math.round(current.size / 1024))} KB`
     : `${(current.size / 1024 / 1024).toFixed(1)} MB`;
   $("infoPages").textContent = String(current.count);
+  const { title, author, modified } = current.about ?? {};
+  const facts = { infoTitle: title, infoAuthor: author, infoModified: modified?.toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" }) };
+  for (const [id, text] of Object.entries(facts)) {
+    $(id).textContent = text ?? "";
+    $(id).hidden = $(`${id}Label`).hidden = !text;
+  }
   $("infoNote").textContent = t(NOTES[current.format]);
   $("infoDialog").showModal();
 }
 
 async function print() {
   if (!view) return;
-  const progress = (page, count) => showBusy(`${t("printing")} ${page} / ${count}`);
+  // Another document may be opened meanwhile. Then the screen belongs to that one.
+  const printed = view;
+  const progress = (page, count) => { if (view === printed) showBusy(`${t("printing")} ${page} / ${count}`); };
   showBusy(t("printing"));
   try {
-    await view.print(progress);
+    await printed.print(progress);
   } catch (error) {
+    if (view !== printed) return;
     console.error(error);
     notify(t("printFailed"));
   } finally {
-    $("busy").hidden = true;
+    if (view === printed) $("busy").hidden = true;
   }
 }
 
@@ -285,8 +323,14 @@ function runAction(action) {
     zoomOut: () => view.zoomBy(1 / 1.2),
     findNext: () => view.findStep(1),
     findPrevious: () => view.findStep(-1),
+    back: () => view.back(),
+    present,
   };
   return Object.hasOwn(actions, action) ? actions[action]() : undefined;
+}
+
+function present() {
+  if (SLIDES.includes(current?.format)) view.present().catch((error) => console.error(error));
 }
 
 const onClick = (id, action) => $(id).addEventListener("click", action);
@@ -297,10 +341,12 @@ onClick("zoomOutButton", () => runAction("zoomOut"));
 onClick("findNextButton", () => runAction("findNext"));
 onClick("findPreviousButton", () => runAction("findPrevious"));
 onClick("printButton", print);
-onClick("presentButton", () => view?.present().catch((error) => console.error(error)));
+onClick("presentButton", present);
+onClick("backButton", () => { runAction("back"); view?.focus(); });
+onClick("rotateButton", () => view?.rotate());
 onClick("infoButton", showInfo);
 onClick("passwordCancel", () => $("passwordDialog").close(""));
-onClick("clearRecentButton", async () => { await invoke("clear_recent"); showWelcome(); });
+onClick("clearRecentButton", async () => { await invoke("clear_recent"); forgetPlaces(); showWelcome(); });
 onClick("linkOpen", () => {
   const url = $("linkUrl").textContent;
   $("linkDialog").close();
@@ -360,8 +406,13 @@ document.addEventListener("drop", (event) => {
   if (file) openFile(file);
 });
 document.addEventListener("keydown", (event) => {
+  // Loading the page again would lose the document. In a browser that is up to the reader.
+  const reload = invoke ? reloadOf(event) : null;
+  if (reload) event.preventDefault();
   if (document.querySelector("dialog[open]")) return;
-  const action = shortcutOf(event);
+  const action = shortcutOf(event) ?? reload;
+  // Without a way back in the document, the key belongs to the browser.
+  if (action === "back" && $("backButton").hidden) return;
   if (!action || (!view && action !== "open")) return;
   event.preventDefault();
   runAction(action);

@@ -32,7 +32,7 @@ input { min-height: 32px; border: 1px solid var(--line); border-radius: 6px; bac
 .find-count { min-width: 56px; padding: 0 6px; text-align: right; font-variant-numeric: tabular-nums; }
 .language { color: var(--muted); }
 .file-name[hidden] ~ .language { margin-left: auto; }
-@media (max-width: 1000px) { .tools { order: 1; width: 100%; } }
+@media (max-width: 1180px) { .tools { order: 1; width: 100%; } }
 
 .work { position: relative; flex: 1; min-height: 0; display: flex; }
 .viewer { flex: 1; min-width: 0; height: 100%; }
@@ -87,4 +87,4 @@ dialog label { display: grid; gap: 4px; }
 .url { overflow-wrap: anywhere; max-height: 30vh; overflow: auto; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 dt { color: var(--muted); }
-dd { margin: 0; }
+dd { margin: 0; overflow-wrap: anywhere; }

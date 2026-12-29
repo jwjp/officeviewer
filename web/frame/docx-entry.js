@@ -88,6 +88,8 @@ runFrame(async (bytes, root, hooks) => {
     renderAltChunks: false,
     renderComments: false,
   });
+  // What the renderer writes for a picture outside of the file.
+  for (const image of view.body.querySelectorAll('img[src="null"]')) image.removeAttribute("src");
   const levels = headingLevels(model);
   const levelOf = (node) => levels.get([...node.classList].find((name) => levels.has(name)));
   for (const section of view.body.querySelectorAll("section.docx")) section.classList.add("sheet");

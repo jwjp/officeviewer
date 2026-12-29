@@ -1,5 +1,6 @@
 // Shows every chapter of a book as one sheet. Books have no pages of their own.
 import JSZip from "jszip";
+import { fontKey, isFontMethod, mix } from "./epub-fonts.js";
 import { FlowView, problem, settle } from "./flow-view.js";
 import { runFrame } from "./runtime.js";
 
@@ -8,7 +9,6 @@ const SVG = "image/svg+xml";
 // Scripts are already blocked by the frame. The rest could load, navigate or
 // restyle the frame itself.
 const UNWANTED = "script, meta, base, link, style, title, iframe, frame, object, embed, applet, portal";
-const FONT_ONLY = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
 
 const parse = (text, type) => new DOMParser().parseFromString(text, type);
 const byName = (root, name) => [...root.getElementsByTagNameNS("*", name)];
@@ -58,10 +58,19 @@ class Book {
     const source = root && await this.text(root);
     if (!source) throw problem("damaged");
     const encryption = await this.text("META-INF/encryption.xml");
-    if (encryption && byName(parse(encryption, "application/xml"), "EncryptionMethod")
-      .some((method) => !FONT_ONLY.includes(method.getAttribute("Algorithm")))) throw problem("protectedBook");
-
     const opf = parse(source, "application/xml");
+    this.fontKeys = new Map();
+    if (encryption) {
+      const list = parse(encryption, "application/xml");
+      const methodOf = (element) => element?.getAttribute("Algorithm");
+      if (!byName(list, "EncryptionMethod").every((element) => isFontMethod(methodOf(element)))) throw problem("protectedBook");
+      const main = opf.documentElement.getAttribute("unique-identifier");
+      const ids = byName(opf, "identifier").sort((a, b) => (b.getAttribute("id") === main) - (a.getAttribute("id") === main)).map((item) => item.textContent);
+      for (const part of byName(list, "EncryptedData")) {
+        const path = byName(part, "CipherReference")[0]?.getAttribute("URI");
+        if (path) this.fontKeys.set(resolvePath("", path).path, fontKey(methodOf(byName(part, "EncryptionMethod")[0]), ids));
+      }
+    }
     this.items = new Map();
     this.types = new Map();
     for (const item of byName(opf, "item")) {
@@ -91,11 +100,18 @@ class Book {
       ?? [...this.items.values()].find((item) => item.type === "application/x-dtbncx+xml")?.path;
   }
 
+  /** The bytes of a file in the book, with fonts made readable. */
+  async bytes(path, file) {
+    const bytes = await file.async("uint8array");
+    const key = this.fontKeys.get(path);
+    return key ? mix(bytes, key) : bytes;
+  }
+
   /** A blob address for a file in the book, or null. */
   async url(path) {
     if (!this.urls.has(path)) {
       const file = this.zip.file(path);
-      this.urls.set(path, file && file.async("uint8array").then((bytes) =>
+      this.urls.set(path, file && this.bytes(path, file).then((bytes) =>
         URL.createObjectURL(new Blob([bytes], { type: this.types.get(path) ?? (/\.svg$/i.test(path) ? SVG : "") }))));
     }
     return this.urls.get(path);
@@ -124,7 +140,8 @@ class Book {
     let text = "";
     let at = 0;
     for (const match of css.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?\s*([^;]*);/g)) {
-      text += css.slice(at, match.index);
+      // Only the own part: addresses that were replaced already would count as outside ones.
+      text += await this.replaceUrls(css.slice(at, match.index), base);
       at = match.index + match[0].length;
       const { path } = resolvePath(base, match[1]);
       if (isRemote(match[1]) || seen.has(path)) continue;
@@ -133,7 +150,7 @@ class Book {
       const rules = await this.flatten(inner, path, new Set([...seen, path]));
       text += match[2].trim() ? `@media ${match[2]} {${rules}}` : rules;
     }
-    return this.replaceUrls(text + css.slice(at), base);
+    return text + await this.replaceUrls(css.slice(at), base);
   }
 
   /** Adds a stylesheet that only reaches the chapters with the given class. */

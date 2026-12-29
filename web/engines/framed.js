@@ -44,6 +44,8 @@ export function openFramed(bytes, format, root, hooks) {
     find: (value) => send("find", value),
     findStep: (value) => send("findStep", value),
     setSide: (value) => send("setSide", value),
+    back: () => send("back"),
+    setPlace: (value) => send("setPlace", value),
     focus: () => { frame.focus(); send("focus"); },
     print: (progress) => new Promise((resolve, reject) => {
       printing = { progress, resolve, reject };
@@ -93,6 +95,8 @@ export function openFramed(bytes, format, root, hooks) {
       zoom: (value) => hooks.onZoom?.(value),
       find: (value) => hooks.onFind?.(value),
       link: (value) => hooks.onLink?.(value),
+      trail: (value) => hooks.onTrail?.(value),
+      place: (value) => hooks.onPlace?.(value),
       key: (value) => hooks.onKey?.(value),
       drop: (value) => { if (value instanceof File) hooks.onDrop?.(value); },
       printProgress: ({ page, count }) => printing?.progress?.(page, count),

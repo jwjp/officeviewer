@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { deflateRawSync } from "node:zlib";
 import { argon2id } from "@noble/hashes/argon2.js";
 import JSZip from "jszip";
+import { fontKey, mix } from "../web/frame/epub-fonts.js";
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -25,7 +26,8 @@ const contentTypes = (overrides) =>
   overrides.map(([part, type]) => `<Override PartName="${part}" ContentType="application/vnd.openxmlformats-officedocument.${type}+xml"/>`).join("") +
   "</Types>";
 
-export function makePdf(texts) {
+/** `about` adds a title and a date; `jump` a link on page 1 to a line on the last page; `wide` makes page 2 landscape. */
+export function makePdf(texts, { about = false, jump = false, wide = false } = {}) {
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
   const kids = [];
   texts.forEach((text, index) => {
@@ -33,10 +35,14 @@ export function makePdf(texts) {
     objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     const stream = objects.length;
     const link = `<< /Type /Annot /Subtype /Link /Rect [72 600 272 640] /Border [0 0 0] /A << /S /URI /URI (https://example.com/page${index + 1}) >> >>`;
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${stream} 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [${link}] >>`);
+    const last = 5 + 2 * (texts.length - 1);
+    const inside = jump && !index ? `<< /Type /Annot /Subtype /Link /Rect [72 500 272 540] /Border [0 0 0] /Dest [${last} 0 R /XYZ 0 700 null] >>` : "";
+    const box = wide && index === 1 ? "0 0 792 612" : "0 0 612 792";
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [${box}] /Contents ${stream} 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [${link}${inside}] >>`);
     kids.push(`${objects.length} 0 R`);
   });
   objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
+  if (about) objects.push("<< /Title (A plain title) /Author (Someone) /ModDate (D:20260102030405Z) >>");
   let body = "%PDF-1.4\n";
   const offsets = objects.map((object, index) => {
     const at = body.length;
@@ -46,7 +52,7 @@ export function makePdf(texts) {
   const start = body.length;
   body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   body += offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
-  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R${about ? ` /Info ${objects.length} 0 R` : ""} >>\nstartxref\n${start}\n%%EOF\n`;
   return Buffer.from(body, "latin1");
 }
 
@@ -124,7 +130,7 @@ export function makePptx(texts) {
 }
 
 let engine = null;
-export async function makeHwp(text, { format = "hwp", password } = {}) {
+export async function makeHwp(text, { format = "hwp", password, link } = {}) {
   engine ??= (async () => {
     globalThis.measureTextWidth ??= (font, value) => value.length * 10;
     const rhwp = await import("@rhwp/core");
@@ -136,6 +142,7 @@ export async function makeHwp(text, { format = "hwp", password } = {}) {
   const doc = HwpDocument.createEmpty();
   try {
     doc.insertText(0, 0, 0, text);
+    if (link) doc.insertHyperlinkEx(JSON.stringify({ target: { section: 0, para: 0, cellPath: [] }, ...link }));
     const bytes = password ? doc.exportHwpWithPassword(password) : format === "hwpx" ? doc.exportHwpx() : doc.exportHwp();
     return Buffer.from(bytes);
   } finally {
@@ -186,21 +193,28 @@ export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
 }
 
 /** Two chapters whose styles, ids and scripts try to reach further than they should. */
-export function makeEpub({ encrypted = false } = {}) {
+export async function makeEpub({ encrypted = false, fonts = false } = {}) {
   const chapter = (style, body) => `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title>
     <meta http-equiv="refresh" content="0;url=https://evil.example/"/><link rel="stylesheet" href="../${style}.css"/></head><body>${body}</body></html>`;
+  const id = "urn:uuid:01234567-89ab-cdef-0123-456789abcdef";
+  const methods = fonts ? { "one.ttf": "http://www.idpf.org/2008/embedding", "two.ttf": "http://ns.adobe.com/pdf/enc#RC" } : {};
+  const font = fonts && await readFile(new URL("../node_modules/pdfjs-dist/standard_fonts/LiberationSans-Bold.ttf", import.meta.url));
   return zip({
     mimetype: "application/epub+zip",
     "META-INF/container.xml": '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>',
     ...(encrypted && { "META-INF/encryption.xml": '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/></encryption>' }),
-    "OPS/book.opf": '<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>' +
+    ...(fonts && { "META-INF/encryption.xml": `<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">${Object.entries(methods).map(([name, method]) =>
+      `<EncryptedData><EncryptionMethod Algorithm="${method}"/><CipherData><CipherReference URI="OPS/${name}"/></CipherData></EncryptedData>`).join("")}</encryption>` }),
+    ...Object.fromEntries(Object.entries(methods).map(([name, method]) => [`OPS/${name}`, mix(Buffer.from(font), fontKey(method, [id]))])),
+    "OPS/book.opf": `<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="main"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>책 제목</dc:title><dc:identifier id="main">${id}</dc:identifier></metadata>` +
+      '<manifest><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/>' +
       '<item id="a" href="text/a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="text/b%20b.xhtml" media-type="application/xhtml+xml"/><item id="p" href="dot.svg" media-type="image/svg+xml"/></manifest>' +
       '<spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
     "OPS/nav.xhtml": '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="text/a.xhtml">첫 장</a></li><li><a href="text/b%20b.xhtml">둘째 장</a><ol><li><a href="text/b%20b.xhtml#same">작은 제목</a></li></ol></li></ol></nav></body></html>',
     "OPS/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>',
     "OPS/red.css": 'body { color: rgb(255, 0, 0) } p { background: url("https://tracker.example/a.png") } * { font-size: 20px }',
     "OPS/blue.css": '@import "size.css"; body { color: rgb(0, 0, 255); }',
-    "OPS/size.css": "h2 { font-size: 40px }",
+    "OPS/size.css": `h2 { font-size: 40px } ${fonts ? '@font-face { font-family: One; src: url(one.ttf) } @font-face { font-family: Two; src: url(two.ttf) } h2 { font-family: One } p { font-family: Two }' : ""}`,
     "OPS/text/a.xhtml": chapter("red", '<p id="same">한글 문장</p><a href="b%20b.xhtml#same">다음 장으로</a><img src="../dot.svg"/><img src="https://tracker.example/b.png"/><script>parent.postMessage({ event: "link", value: { url: "https://evil.example" } }, "*")</script>'),
     "OPS/text/b b.xhtml": chapter("blue", `${"<p>긴 글</p>".repeat(60)}<h2 id="same" onclick="alert(1)">도착한 한글 문장</h2>${"<p>긴 글</p>".repeat(60)}<a href="https://example.com/epub">example link</a>`),
   });

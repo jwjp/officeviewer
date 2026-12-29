@@ -22,6 +22,7 @@
           <button type="button" id="outlineButton" aria-pressed="false" data-t="outline" hidden></button>
         </div>
         <div class="group">
+          <button type="button" id="backButton" class="square" data-t-title="back" hidden>↩</button>
           <input id="pageInput" class="page-input" inputmode="numeric" autocomplete="off" data-t-title="page" />
           <span id="pageCount" class="muted"></span>
         </div>
@@ -40,6 +41,7 @@
             <option value="4">400%</option>
           </select>
           <button type="button" id="zoomInButton" class="square" data-t-title="zoomIn">+</button>
+          <button type="button" id="rotateButton" class="square" data-t-title="rotate" hidden>↻</button>
         </div>
         <form id="findForm" class="group" role="search">
           <input id="findInput" type="search" autocomplete="off" spellcheck="false" data-t-placeholder="find" />
@@ -101,6 +103,9 @@
       <form method="dialog">
         <h2 id="infoName"></h2>
         <dl>
+          <dt id="infoTitleLabel" data-t="infoTitle"></dt><dd id="infoTitle"></dd>
+          <dt id="infoAuthorLabel" data-t="infoAuthor"></dt><dd id="infoAuthor"></dd>
+          <dt id="infoModifiedLabel" data-t="infoModified"></dt><dd id="infoModified"></dd>
           <dt data-t="infoFormat"></dt><dd id="infoFormat"></dd>
           <dt data-t="infoSize"></dt><dd id="infoSize"></dd>
           <dt id="infoPagesLabel" data-t="infoPages"></dt><dd id="infoPages"></dd>

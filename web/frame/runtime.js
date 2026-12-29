@@ -1,6 +1,6 @@
 // Shared by the document frames. `open(bytes, root, hooks)` returns
 // { view, outline }.
-import { shortcutOf } from "../shortcuts.js";
+import { reloadOf, shortcutOf } from "../shortcuts.js";
 
 const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
 
@@ -18,6 +18,7 @@ export function runFrame(open) {
   let view = null;
   let booting = 0;
   let started = false;
+  let resting = 0;
 
   const hooks = {
     onPage: (value) => send("page", value),
@@ -25,6 +26,11 @@ export function runFrame(open) {
     onFind: (value) => send("find", value),
     onLink: (value) => send("link", value),
     onLeave: () => send("leave"),
+    onTrail: (value) => send("trail", value),
+    onScroll: () => {
+      clearTimeout(resting);
+      resting = setTimeout(() => send("place", view?.place()), 300);
+    },
   };
 
   const commands = {
@@ -50,7 +56,7 @@ export function runFrame(open) {
       }
     },
   };
-  for (const name of ["setZoom", "zoomBy", "goTo", "find", "findStep", "setSide", "present", "focus"]) {
+  for (const name of ["setZoom", "zoomBy", "goTo", "find", "findStep", "setSide", "present", "focus", "back", "setPlace"]) {
     commands[name] = (value) => view?.[name]?.(value);
   }
 
@@ -75,7 +81,8 @@ export function runFrame(open) {
   document.addEventListener("submit", (event) => event.preventDefault(), true);
 
   document.addEventListener("keydown", (event) => {
-    const action = shortcutOf(event);
+    // The frames of the web version are text without an address (engines/framed.js).
+    const action = shortcutOf(event) ?? (location.protocol === "about:" ? null : reloadOf(event));
     if (!action) return;
     event.preventDefault();
     send("key", action);
