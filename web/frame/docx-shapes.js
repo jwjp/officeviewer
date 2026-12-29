@@ -4,6 +4,7 @@
 // with their styles, and are moved into the shape afterwards.
 import { VmlReader } from "./docx-vml.js";
 import { at, Colors, flag, kid, kids, num, val } from "./drawing-ml.js";
+import { bendText, bentWords, formPaths } from "./word-art.js";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const PLACE = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
@@ -17,7 +18,7 @@ const elements = (node, name) => [...node.getElementsByTagNameNS("*", name)];
 const px = (node, name) => (Number(node?.getAttribute(name)) || 0) / EMU;
 const round = (value) => Math.round(value * 100) / 100;
 
-export const hasShapes = (text) => /<(?:\w+:)?(?:wsp|wgp|wpc|pict|object)[\s>]/.test(text);
+export const hasShapes = (text) => /<(?:\w+:)?(?:wsp|wgp|wpc|lockedCanvas|pict|object)[\s>]/.test(text);
 
 // Outlines
 
@@ -102,12 +103,15 @@ function customPath(shape, w, h) {
   return !d || /NaN/.test(d) ? null : d;
 }
 
+/** Numbers that change a form of its own kind. */
+const settingsOf = (form) => new Map(kids(kid(form, "avLst"), "gd").map((guide) => [guide.getAttribute("name"), Number(/^val (-?\d+)/.exec(guide.getAttribute("fmla") ?? "")?.[1])]));
+
 function outlineOf(shape, w, h) {
   const preset = at(shape, "prstGeom")?.getAttribute("prst");
   const custom = customPath(shape, w, h);
   if (custom) return { d: custom };
-  const settings = new Map(kids(at(shape, "prstGeom", "avLst"), "gd").map((guide) => [guide.getAttribute("name"), Number(/^val (-?\d+)/.exec(guide.getAttribute("fmla") ?? "")?.[1]) / 100000]));
-  const adjust = (name, usual) => (Number.isFinite(settings.get(name)) ? settings.get(name) : usual);
+  const settings = settingsOf(at(shape, "prstGeom"));
+  const adjust = (name, usual) => (Number.isFinite(settings.get(name)) ? settings.get(name) / 100000 : usual);
   return { d: PRESETS[preset]?.(w, h, adjust) ?? polygon([[0, 0], [w, 0], [w, h], [0, h]]), open: OPEN.has(preset), text: TEXT[preset] };
 }
 
@@ -121,12 +125,12 @@ class ShapeReader extends Colors {
   }
 
   read(node, w, h) {
-    if (node.localName === "wsp") return this.shape(node, w, h);
+    if (["wsp", "sp", "cxnSp"].includes(node.localName)) return this.shape(node, w, h);
     if (node.localName === "pic") return { w, h, picture: this.picture(node, w, h), crop: ["t", "r", "b", "l"].map((name) => (Number(at(node, "blipFill", "srcRect")?.getAttribute(name)) || 0) / 100000) };
     const frame = at(node, "grpSpPr", "xfrm");
     const [start, size] = [kid(frame, "chOff"), kid(frame, "chExt")];
     const [across, down] = [px(size, "cx") || w, px(size, "cy") || h];
-    const parts = [...node.children].filter((child) => ["wsp", "pic", "wgp", "grpSp"].includes(child.localName)).map((child) => {
+    const parts = [...node.children].filter((child) => ["wsp", "sp", "cxnSp", "pic", "wgp", "grpSp"].includes(child.localName)).map((child) => {
       const own = at(child, "spPr", "xfrm") ?? at(child, "grpSpPr", "xfrm");
       const [offset, extent] = [kid(own, "off"), kid(own, "ext")];
       const [cw, ch] = [(px(extent, "cx") * w) / across, (px(extent, "cy") * h) / down];
@@ -166,8 +170,10 @@ class ShapeReader extends Colors {
     const ends = ["headEnd", "tailEnd"].map((name) => !["none", undefined, null].includes(at(look, "ln", name)?.getAttribute("type")));
     const outline = outlineOf(look, w, h);
     const fill = this.fill(look);
-    const content = at(node, "txbx", "txbxContent");
-    const box = kid(node, "bodyPr");
+    const body = at(node, "txSp", "txBody") ?? kid(node, "txBody");
+    const content = body ? { children: this.paragraphs(body) } : at(node, "txbx", "txbxContent");
+    const box = kid(body ?? node, "bodyPr");
+    const form = kid(box, "prstTxWarp");
     const inset = (name, value) => (box?.hasAttribute(name) ? px(box, name) : value);
     return {
       w, h, line, ends, d: outline.d, fill: outline.open ? null : fill === undefined ? fillColor : fill, gradient: outline.open ? null : this.gradient(look),
@@ -175,9 +181,44 @@ class ShapeReader extends Colors {
         box: this.keep([...content.children]), color: kid(style, "fontRef") && this.color(kid(style, "fontRef")),
         area: outline.text, inset: [inset("tIns", 4.8), inset("rIns", 9.6), inset("bIns", 4.8), inset("lIns", 9.6)],
         anchor: { ctr: "center", b: "flex-end" }[box?.getAttribute("anchor")] ?? "flex-start", vertical: box?.getAttribute("vert") ?? "horz",
-        grows: Boolean(kid(box, "spAutoFit")), wide: box?.getAttribute("wrap") === "none",
+        grows: Boolean(kid(box, "spAutoFit")), wide: box?.getAttribute("wrap") === "none", bend: form && formPaths(form.getAttribute("prst"), w, h, settingsOf(form)),
       } : null,
     };
+  }
+
+  /** Text of drawings that came from PowerPoint, written as Word does. */
+  paragraphs(body) {
+    const file = body.ownerDocument;
+    const make = (name, settings, ...children) => {
+      const made = file.createElementNS(WORD, `w:${name}`);
+      for (const [key, value] of Object.entries(settings)) made.setAttributeNS(WORD, `w:${key}`, value);
+      made.append(...children);
+      return made;
+    };
+    if (!body.textContent.trim()) return [];
+    return kids(body, "p").map((paragraph) => {
+      const own = kid(paragraph, "pPr");
+      const usual = at(body, "lstStyle", `lvl${(Number(own?.getAttribute("lvl")) || 0) + 1}pPr`);
+      const align = own?.getAttribute("algn") ?? usual?.getAttribute("algn");
+      const runs = [...paragraph.children].filter((child) => ["r", "fld", "br"].includes(child.localName)).map((run) => {
+        if (run.localName === "br") return make("r", {}, make("br", {}));
+        const looks = [kid(run, "rPr"), kid(own, "defRPr"), kid(usual, "defRPr")].filter(Boolean);
+        const setting = (name) => looks.find((look) => look.hasAttribute(name))?.getAttribute(name);
+        const color = looks.map((look) => this.fill(look)).find(Boolean);
+        const font = looks.map((look) => kid(look, "latin")?.getAttribute("typeface")).find((name) => name && !name.startsWith("+"));
+        const look = make("rPr", {});
+        if (font) look.append(make("rFonts", { ascii: font, hAnsi: font, eastAsia: font, cs: font }));
+        if (/^(1|true)$/.test(setting("b") ?? "")) look.append(make("b", {}));
+        if (/^(1|true)$/.test(setting("i") ?? "")) look.append(make("i", {}));
+        if (/^#[\da-f]{6}$/i.test(color ?? "")) look.append(make("color", { val: color.slice(1) }));
+        look.append(make("sz", { val: Math.round((Number(setting("sz")) || 1800) / 50) }));
+        const text = make("t", {}, kid(run, "t")?.textContent ?? "");
+        text.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+        return make("r", {}, look, text);
+      });
+      const format = make("pPr", {}, make("spacing", { before: 0, after: 0 }), make("jc", { val: { ctr: "center", r: "right", just: "both" }[align] ?? "left" }));
+      return make("p", {}, format, ...runs);
+    });
   }
 
   gradient(look) {
@@ -257,7 +298,7 @@ export function takeShapes(part, theme, mark) {
   for (const drawing of elements(part, "drawing")) {
     const holder = kid(drawing, "anchor") ?? kid(drawing, "inline");
     const data = at(holder, "graphic", "graphicData");
-    const root = [...data?.children ?? []].find((child) => ["wsp", "wgp", "wpc"].includes(child.localName));
+    const root = [...data?.children ?? []].find((child) => ["wsp", "wgp", "wpc", "lockedCanvas"].includes(child.localName));
     const run = drawing.closest("r");
     const paragraph = drawing.closest("p");
     if (!root || !run || !paragraph) continue;
@@ -335,7 +376,13 @@ function drawShape(model, contentOf, isRoot = true) {
     const size = (share) => `${round(share * 100)}%`;
     Object.assign(node.style, { left: size(model.left), top: size(model.top), width: size(model.width), height: size(model.height) });
   }
-  if (model.d || model.art) node.append(drawOutline(model));
+  if (model.art?.paths) {
+    const { w, h, art, line } = model;
+    const text = document.createElement("div");
+    text.className = "shape-text bent";
+    text.textContent = art.words;
+    node.append(bentWords({ ...art, lines: [art.words], w, h, fill: model.fill ? art.color : "none", stops: model.gradient && { list: model.gradient.stops, across: Math.abs(Math.cos((model.gradient.angle * Math.PI) / 180)) > 0.7 }, stroke: line?.color, strokeWidth: line?.width }), text);
+  } else if (model.d || model.art) node.append(drawOutline(model));
   if (model.picture) {
     const image = contentOf(model.picture).map((child) => (child.matches?.("img") ? child : child.querySelector?.("img"))).find(Boolean);
     if (image) {
@@ -362,6 +409,7 @@ function drawShape(model, contentOf, isRoot = true) {
     if (wide) inner.style.whiteSpace = "nowrap";
     if (/^(vert|eaVert|vert270)$/.test(vertical)) body.style.writingMode = "vertical-rl";
     if (vertical === "vert270") body.style.transform = "rotate(180deg)";
+    if (model.text.bend) body.dataset.bend = JSON.stringify({ paths: model.text.bend, w: model.w, h: model.h });
     if (grows && isRoot) node.classList.add("grows");
     node.append(body);
   }
@@ -471,4 +519,5 @@ export function settleShapes(root) {
     node.style.top = `${round(top)}px`;
     delete node.dataset.place;
   }
+  for (const node of root.querySelectorAll("[data-bend]")) bendText(node, JSON.parse(node.dataset.bend));
 }

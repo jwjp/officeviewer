@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.9 - 2026-12-29
+
+- DOCX, ODT and ODP: WordArt and Fontwork follow their curves instead of staying straight.
+- DOCX: drawings pasted from PowerPoint are shown.
+- DOCX: page borders made of small pictures are drawn with signs of the same kind, instead of a line.
+- PPTX: charts have the titles that PowerPoint makes up, and pictures, textures and gradients behind them.
+- ODT, ODP: embedded sheets and texts are shown.
+- ODP: tables no longer have a second border inside their cells.
+- ODT, ODP: words without a line in underlined paragraphs are shown without it.
+
 ## 0.1.8 - 2026-12-29
 
 - Long DOCX, ODT and RTF documents open and zoom faster.
