@@ -3,11 +3,13 @@
 // Equations, marks of notes, column breaks and settings of table rows get a
 // bookmark, which the renderer turns into an empty element that can be found afterwards.
 import { chartToSvg } from "./chart.js";
+import { hasShapes, takeShapes } from "./docx-shapes.js";
 import { hasTabs, TabStops } from "./docx-tabs.js";
 import { mathToMarkup } from "./math.js";
 import { metafileToSvg } from "./metafile.js";
 import { formatValue } from "./number-format.js";
-import { readOoxmlChart, themeColors } from "./ooxml-chart.js";
+import { themeColors } from "./drawing-ml.js";
+import { readOoxmlChart } from "./ooxml-chart.js";
 import { hasPageFields, markPageFields, markSections } from "./page-fields.js";
 
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -114,20 +116,31 @@ function useFallback(picture) {
   }
 }
 
+const mayHaveControls = (text) => /<(?:\w+:)?sdt[\s>]/.test(text) && /<(?:\w+:)?(?:tbl|txbxContent)[\s>]/.test(text);
+
+/** The renderer leaves out content controls between the rows, between the cells and in the cells of a table. */
+function openControls(part) {
+  for (const control of elements(part, "sdt")) {
+    if (!["tbl", "tr", "tc"].includes(control.parentNode.localName)) continue;
+    control.replaceWith(...[...control.children].find((child) => child.localName === "sdtContent")?.childNodes ?? []);
+  }
+}
+
 /** Leaves places in the main text, headers and notes. Returns the markup for each place. */
 async function markPlaces(archive) {
-  const places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), changed: false };
+  const places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), changed: false };
   let count = 0;
   const texts = new Map();
   for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) texts.set(entry, await entry.async("string"));
   const numbered = [...texts.values()].some(hasPageFields);
   const read = async (path) => parse(await archive.file(path)?.async("string") ?? "");
+  const theme = [...texts.values()].some(hasShapes) ? themeColors(await read(archive.file(/^word\/theme\/theme\d*\.xml$/i)[0]?.name ?? "")) : null;
   const stops = [...texts.values()].some(hasTabs) ? new TabStops(await read("word/styles.xml"), await read("word/settings.xml")) : null;
   if (stops) places.tabDistance = stops.distance;
   for (const [entry, text] of texts) {
     const counts = numbered && (hasPageFields(text) || (/document\d*\.xml$/i.test(entry.name) && (text.includes("pgNumType") || text.split("sectPr").length > 3)));
     const breaks = /document\d*\.xml$/i.test(entry.name) && !text.includes("lastRenderedPageBreak") && text.split("<w:sectPr").length > 2;
-    if (!breaks && !counts && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
+    if (!breaks && !counts && !mayHaveControls(text) && !hasShapes(text) && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
     const part = parse(text);
     if (!part) continue;
     const place = (kind) => {
@@ -142,6 +155,8 @@ async function markPlaces(archive) {
       known.set(own.getAttributeNS(WORD, "name"), value);
       return own;
     };
+    if (hasShapes(text)) takeShapes(part, theme, (kind, value) => mark(kind, places.shapes)(value));
+    if (mayHaveControls(text)) openControls(part);
     if (hasTabs(text)) stops.markIn(part, mark("tabs", places.tabs));
     if (counts) {
       markPageFields(part, mark("field", places.fields));
@@ -197,10 +212,10 @@ async function markPlaces(archive) {
 /**
  * Changes the opened package. Says whether it did, and gives the equations,
  * the descriptions of pictures, the widths of columns, the page numbers,
- * the numbering of sections and the tab stops by the name of their place. Anything that goes wrong leaves the document as it was.
+ * the numbering of sections, the tab stops and the shapes by the name of their place. Anything that goes wrong leaves the document as it was.
  */
 export async function prepareDocx(archive) {
-  let places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), changed: false };
+  let places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), changed: false };
   try {
     places = await markPlaces(archive);
   } catch (error) {

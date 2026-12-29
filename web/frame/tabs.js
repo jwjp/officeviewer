@@ -10,7 +10,7 @@ export function setTabs(root, distance) {
     const box = paragraph.getBoundingClientRect();
     const left = box.left + Number.parseFloat(getComputedStyle(paragraph).paddingLeft);
     const indent = Number(paragraph.dataset.indent ?? 0);
-    const tabs = [...paragraph.querySelectorAll(".tab")];
+    const tabs = [...paragraph.querySelectorAll(".tab")].filter((tab) => tab.closest("p") === paragraph);
     tabs.forEach((tab, index) => {
       tab.style.width = "0";
       const at = tab.getBoundingClientRect().left - left;

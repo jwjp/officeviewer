@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeTableDocx, makeTabsDocx } from "./fixtures.mjs";
+import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeTableDocx, makeTabsDocx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -226,6 +226,36 @@ test("DOCX: page numbers are those of the pages shown", async ({ page }) => {
   const roman = ["i", "ii", "iii", "iv", "v", "vi"];
   expect(feet).toEqual(feet.map(([part], index) => [part,
     part === 1 ? `Page ${roman[index]} of ${feet.length}, part ${first}.` : `Page ${index - first + 5} of ${feet.length}, part ${second}.`, "700"]));
+});
+
+test("DOCX: shapes, text boxes and groups", async ({ page }) => {
+  await open(page, "shapes.docx", await makeShapesDocx());
+  await expect(page.locator("#tools")).toBeVisible();
+  const frame = frameOf(page);
+  const group = frame.getByRole("group", { name: "Drawn group" });
+  const box = frame.getByRole("group", { name: "Drawn box" });
+  await expect(group).toContainText("In the box");
+  await expect(group.locator("img")).toHaveCount(1);
+  await expect(group.locator("path")).toHaveAttribute("fill", "#12ab34");
+  await expect(box).toContainText("Round one");
+  await expect(box.locator("path")).toHaveAttribute("fill", "#cd12ab");
+  await expect(box).toHaveCSS("float", "right");
+  // The text only moves, and what carried it is gone.
+  const words = await frame.locator(".flow-body").evaluate((body) => ["In the box", "Round one", "Beside it.", "Filled in"].map((part) => body.textContent.split(part).length - 1));
+  expect(words).toEqual([1, 1, 2, 1]);
+  await expect(frame.locator("table")).toHaveCount(1);
+  // In pixels at full size, from the edge of the page.
+  const places = await group.evaluate((node) => {
+    const sheet = node.closest("section").getBoundingClientRect();
+    const scale = sheet.width / node.closest("section").offsetWidth;
+    return [node, node.querySelector("img")].map((part) => {
+      const { left, top, width, height } = part.getBoundingClientRect();
+      return [left - sheet.left, top - sheet.top, width, height].map((size) => Math.round(size / scale));
+    });
+  });
+  expect(places).toEqual([[100, 500, 400, 200], [300, 500, 200, 200]]);
+  await page.fill("#findInput", "round one");
+  await expect(page.locator("#findCount")).toHaveText("1/1");
 });
 
 test("DOCX: text after a tab is at its stop", async ({ page }) => {

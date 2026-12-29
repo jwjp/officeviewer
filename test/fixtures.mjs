@@ -331,6 +331,34 @@ export function makeDrawingDocx() {
   });
 }
 
+/** A group with a text box and a picture at a fixed place, a rounded box beside the text, and a content control in a table. */
+export function makeShapesDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const text = (words) => `<w:p><w:r><w:t>${words}</w:t></w:r></w:p>`;
+  const frame = (x, y, cx, cy, turn = "") => `<a:xfrm${turn}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`;
+  const shape = (settings, outline, look, words = "") => `<wps:wsp><wps:cNvSpPr/><wps:spPr>${settings}<a:prstGeom prst="${outline}"><a:avLst/></a:prstGeom>${look}</wps:spPr>${words && `<wps:txbx><w:txbxContent>${words}</w:txbxContent></wps:txbx>`}<wps:bodyPr anchor="ctr"/></wps:wsp>`;
+  const anchor = (cx, cy, places, wrap, kind, body) => `<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor behindDoc="1">${places}<wp:extent cx="${cx}" cy="${cy}"/><wp:${wrap}/><wp:docPr id="1" name="Shape" descr="Drawn ${kind}"/><a:graphic><a:graphicData uri="x">${body}</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>` +
+    "<mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t>Beside it.</w:t></w:r></w:p>";
+  const fill = (color) => `<a:solidFill>${color}</a:solidFill><a:ln><a:noFill/></a:ln>`;
+  const place = (name, from, body) => `<wp:${name} relativeFrom="${from}">${body}</wp:${name}>`;
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"]]).replace("<Override", '<Default Extension="png" ContentType="image/png"/><Override'),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": relationships([["rId1", "theme", "theme/theme1.xml"], ["rId2", "image", "media/dot.png"]]),
+    "word/media/dot.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
+    "word/theme/theme1.xml": `${XML}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="x"><a:accent1><a:srgbClr val="12AB34"/></a:accent1></a:clrScheme></a:themeElements></a:theme>`,
+    "word/document.xml": `${XML}<w:document xmlns:w="${w}" xmlns:r="${REL}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body>` +
+      // Twice as large as the space its parts are counted in.
+      anchor(3810000, 1905000, place("positionH", "page", "<wp:posOffset>952500</wp:posOffset>") + place("positionV", "page", "<wp:posOffset>4762500</wp:posOffset>"), "wrapNone", "group",
+        `<wpg:wgp><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3810000" cy="1905000"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm></wpg:grpSpPr>${shape(frame(0, 0, 952500, 952500), "rect", fill('<a:schemeClr val="accent1"/>'), text("In the box"))}` +
+        `<pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr>${frame(952500, 0, 952500, 952500)}</pic:spPr></pic:pic></wpg:wgp>`) +
+      anchor(1905000, 952500, place("positionH", "column", "<wp:align>right</wp:align>") + place("positionV", "paragraph", "<wp:posOffset>0</wp:posOffset>"), "wrapSquare wrapText=\"bothSides\"", "box",
+        shape(frame(0, 0, 1905000, 952500, ' rot="5400000"'), "roundRect", fill('<a:srgbClr val="CD12AB"/>'), text("Round one") + `<w:p><w:r><w:t>Tab</w:t><w:tab/><w:t>after</w:t></w:r></w:p>`)) +
+      `<w:tbl><w:tr><w:tc><w:sdt><w:sdtContent>${text("Filled in")}</w:sdtContent></w:sdt></w:tc></w:tr></w:tbl>${text("The end.")}` +
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>',
+  });
+}
+
 /** An entry of a table of contents with its stops in a style, default stops and a footer with an aligned tab. */
 export function makeTabsDocx() {
   const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
