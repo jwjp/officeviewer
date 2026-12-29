@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeTableDocx, makeTabsDocx } from "./fixtures.mjs";
+import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeTableDocx, makeVmlDocx, makeTabsDocx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -256,6 +256,24 @@ test("DOCX: shapes, text boxes and groups", async ({ page }) => {
   expect(places).toEqual([[100, 500, 400, 200], [300, 500, 200, 200]]);
   await page.fill("#findInput", "round one");
   await expect(page.locator("#findCount")).toHaveText("1/1");
+});
+
+test("DOCX: drawings, watermarks, objects and form boxes of older versions of Word", async ({ page }) => {
+  await open(page, "old.docx", await makeVmlDocx());
+  await expect(page.locator("#tools")).toBeVisible();
+  const frame = frameOf(page);
+  await expect(frame.locator("header .shape.behind text")).toHaveText("DRAFT");
+  const group = frame.locator("article .shape.above");
+  await expect(group).toContainText("Old box");
+  // The top of the triangle is moved by its own setting, a quarter of the width.
+  await expect(group.locator("path").first()).toHaveAttribute("d", "M50 0L0 200L200 200Z");
+  await expect(group.locator("path").first()).toHaveAttribute("fill", "#12ab34");
+  const picture = frame.getByRole("group", { name: "Embedded sheet" }).locator("img");
+  expect(await picture.evaluate((image) => image.offsetWidth / image.parentElement.offsetWidth)).toBe(2);
+  await expect(frame.locator("article")).toContainText("\u2612Yes\u2610No");
+  // 24 points from the edge of the page.
+  await expect(frame.locator(".page-border")).toHaveCSS("left", "32px");
+  await expect(frame.locator(".page-border")).toHaveCSS("border-left-style", "double");
 });
 
 test("DOCX: text after a tab is at its stop", async ({ page }) => {
