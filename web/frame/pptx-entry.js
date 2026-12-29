@@ -1,4 +1,5 @@
 import { PptxViewer, RECOMMENDED_ZIP_LIMITS, buildPresentation, parseZipLazyMedia } from "@aiden0z/pptx-renderer";
+import { preparePptx } from "./pptx-prepare.js";
 import { runFrame } from "./runtime.js";
 import { SlideView } from "./slide-view.js";
 
@@ -52,6 +53,7 @@ class SlideDocument {
 
 runFrame(async (bytes, root, hooks) => {
   const files = await parseZipLazyMedia(bytes.buffer, RECOMMENDED_ZIP_LIMITS);
+  await preparePptx(files, bytes);
   const presentation = buildPresentation(files, { lazySlides: true });
   const viewer = new PptxViewer(document.createElement("div"), { externalMedia: "block", pdfjs: false });
   viewer.load(presentation);

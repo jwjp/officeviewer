@@ -7,6 +7,8 @@
 - DOCX: text of content controls in tables is no longer lost.
 - DOCX: page numbers and page counts are those of the page, instead of the one the file was saved with.
 - DOCX: tabs reach their stops, so tables of contents have their dots and page numbers at the right edge.
+- PPTX: Windows drawings (WMF, EMF) and the pictures of embedded objects are shown.
+- ODT: headers and footers only for the first page are shown there.
 - Says that a DOCX file is damaged when its XML is broken.
 
 ## 0.1.7 - 2026-12-29

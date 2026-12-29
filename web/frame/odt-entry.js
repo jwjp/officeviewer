@@ -58,7 +58,8 @@ class TextDocument extends Converter {
   }
 
   /** Puts the header and footer for this page number around the text. */
-  margins(section, master, number) {
+  /** `isFirst` is the first page of its page style, which can have a header and footer of its own. */
+  margins(section, master, number, isFirst = false) {
     for (const old of section.querySelectorAll(":scope > header, :scope > footer")) old.remove();
     const page = this.styles.masters.get(master);
     const { layout } = this.layoutOf(master);
@@ -67,7 +68,9 @@ class TextDocument extends Converter {
       const usual = kid(page, `style:${place}`);
       if (!usual || usual.getAttribute("style:display") === "false") continue;
       const left = kid(page, `style:${place}-left`);
-      const source = number % 2 === 0 && left && left.getAttribute("style:display") !== "false" ? left : usual;
+      const first = kid(page, `style:${place}-first`) ?? kid(page, `loext:${place}-first`);
+      const isShown = (edge) => edge && edge.getAttribute("style:display") !== "false";
+      const source = isFirst && isShown(first) ? first : number % 2 === 0 && isShown(left) ? left : usual;
       const props = this.styles.props([kid(layout, `style:${place}-style`)].filter(Boolean), "header-footer");
       const element = make(place);
       const height = props["svg:height"] ?? props["fo:min-height"];
@@ -202,9 +205,10 @@ class TextDocument extends Converter {
     let run = null;
     let master = null;
     sections.forEach((section, index) => {
+      const before = master;
       master = section.dataset.run === run ? this.following(master) : section.dataset.master;
       run = section.dataset.run;
-      this.margins(section, master, index + 1);
+      this.margins(section, master, index + 1, master !== before);
     });
     for (const { shape, page } of this.floating) sections[Math.min(sections.length, page) - 1]?.append(shape);
     await Promise.all(this.pictures);

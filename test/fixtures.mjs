@@ -98,7 +98,8 @@ export function makeLongDocx(paragraphs, rows, lines = 0, { wide = 4000, end = "
   });
 }
 
-export function makePptx(texts) {
+/** `drawing` adds a Windows drawing and an object whose picture only older versions of PowerPoint name. */
+export function makePptx(texts, { drawing = false } = {}) {
   const p = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
   const tree = (shapes) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld>`;
   const shape = (text) =>
@@ -126,6 +127,21 @@ export function makePptx(texts) {
     files[`ppt/slides/slide${index + 1}.xml`] = `${XML}<p:sld ${p}>${tree(shape(text))}</p:sld>`;
     files[`ppt/slides/_rels/slide${index + 1}.xml.rels`] = relationships([["rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"]]);
   });
+  if (drawing) {
+    const link = (id, kind, target) => `<Relationship Id="${id}" Type="${REL}/${kind}" Target="${target}"/>`;
+    const frame = (x) => `<a:off x="${x}" y="2743200"/><a:ext cx="2743200" cy="1828800"/>`;
+    const slide = "ppt/slides/slide1.xml";
+    files[slide] = files[slide].replace("<p:sld ", `<p:sld xmlns:r="${REL}" `).replace("</p:spTree>",
+      `<p:pic><p:nvPicPr><p:cNvPr id="3" name="Drawing"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm>${frame(914400)}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>` +
+      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Object"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm>${frame(5486400)}</p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole"><p:oleObj spid="_x0000_s7" name="Slide" r:id="rId4" progId="X"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame></p:spTree>`);
+    const rels = "ppt/slides/_rels/slide1.xml.rels";
+    files[rels] = files[rels].replace("</Relationships>", `${link("rId2", "image", "../media/image1.emf")}${link("rId3", "vmlDrawing", "../drawings/vmlDrawing1.vml")}${link("rId4", "oleObject", "../embeddings/oleObject1.bin")}</Relationships>`);
+    files["ppt/drawings/vmlDrawing1.vml"] = '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><v:shape id="_x0000_s7"><v:imagedata o:relid="rId1"/></v:shape></xml>';
+    files["ppt/drawings/_rels/vmlDrawing1.vml.rels"] = relationships([["rId1", "image", "../media/image2.emf"]]);
+    files["ppt/embeddings/oleObject1.bin"] = "x";
+    files["ppt/media/image1.emf"] = makeEmf();
+    files["ppt/media/image2.emf"] = makeEmf();
+  }
   return zip(files);
 }
 
@@ -151,7 +167,7 @@ export async function makeHwp(text, { format = "hwp", password, link } = {}) {
 }
 
 /** `text` paragraphs, then a numbered heading, list, table, note, tab and page break. */
-export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
+export function makeOdt({ text = 0, encrypted = false, chart = false, cover = false } = {}) {
   const names = { office: "office", style: "style", text: "text", table: "table", draw: "drawing", fo: "xsl-fo-compatible", svg: "svg-compatible" };
   const ns = `${Object.entries(names).map(([key, name]) => `xmlns:${key}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:xlink="http://www.w3.org/1999/xlink"`;
   const level = (name, attributes) => `<text:${name} text:level="1" ${attributes}><style:list-level-properties text:min-label-width="0.5cm"/></text:${name}>`;
@@ -161,7 +177,7 @@ export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
     "styles.xml": `<office:document-styles ${ns}><office:styles>` +
       `<text:outline-style style:name="Outline">${level("outline-level-style", 'style:num-format="1" style:num-suffix="."')}</text:outline-style>` +
       '</office:styles><office:automatic-styles><style:page-layout style:name="L"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin="2cm"/></style:page-layout></office:automatic-styles>' +
-      '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L"><style:footer><text:p>Page <text:page-number/> of <text:page-count/></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>',
+      '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L"><style:footer><text:p>Page <text:page-number/> of <text:page-count/></text:p></style:footer>' + (cover ? "<style:footer-first><text:p>Cover</text:p></style:footer-first>" : "") + "</style:master-page></office:master-styles></office:document-styles>",
     "content.xml": `<office:document-content ${ns}><office:automatic-styles>` +
       '<style:style style:name="Break" style:family="paragraph"><style:paragraph-properties fo:break-before="page"><style:tab-stops><style:tab-stop style:position="10cm" style:type="right"/></style:tab-stops></style:paragraph-properties></style:style>' +
       '<style:style style:name="Bold" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>' +

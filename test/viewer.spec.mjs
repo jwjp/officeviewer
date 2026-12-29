@@ -480,6 +480,14 @@ test.describe("drawings", () => {
     for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<", ">오름세<", ">y = 4x<", 'stroke="#ab12cd"']) expect(drawings).toContain(text);
   });
 
+  test("PPTX: Windows drawings, also of old embedded objects", async ({ page }) => {
+    await open(page, "drawings.pptx", await makePptx(["Opening"], { drawing: true }));
+    const pictures = frameOf(page).locator(".page img");
+    await expect(pictures).toHaveCount(2);
+    for (const picture of await pictures.all()) await expect.poll(() => picture.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+    if (readable()) expect((await drawingsOf(page)).split(">Drawn<")).toHaveLength(3);
+  });
+
   test("ODT: charts are drawn from their numbers", async ({ page }) => {
     await open(page, "chart.odt", await makeOdt({ chart: true }));
     const pictures = frameOf(page).locator("img");
@@ -489,6 +497,11 @@ test.describe("drawings", () => {
     const drawings = await drawingsOf(page);
     for (const text of ["Fruit", "사과", "배", 'fill="#12ab34"', "y = x²", "R² = 1.0000", ">Square<", 'stroke="#ab12cd"', 'stroke="#0fedcb"']) expect(drawings).toContain(text);
   });
+});
+
+test("ODT: the first page can have a footer of its own", async ({ page }) => {
+  await open(page, "cover.odt", await makeOdt({ cover: true }));
+  await expect(frameOf(page).locator("footer")).toHaveText(["Cover", "Page 2 of 2"]);
 });
 
 test("ODT: numbers, tables, notes, footers and page breaks", async ({ page }) => {
