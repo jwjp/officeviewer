@@ -31,3 +31,22 @@ export async function startSite(openFile) {
     else addEventListener("appinstalled", keepEverything);
   } catch { /* It works online without it. */ }
 }
+
+/**
+ * Opens the document in Hanpen, the HWP editor on the same site. The file goes from window to
+ * window and is stored nowhere. Returns false when the browser blocks the window.
+ */
+export function editInHanpen(name, read) {
+  const editor = open(`/hwpeditor/${document.documentElement.lang === "ko" ? "" : "en/"}?handover`);
+  if (!editor) return false;
+  const answer = async ({ origin, source, data }) => {
+    if (origin !== location.origin || source !== editor || data?.type !== "hanpen-ready") return;
+    removeEventListener("message", answer);
+    try {
+      const bytes = await read();
+      editor.postMessage({ type: "hanpen-open", name, bytes }, location.origin, [bytes.buffer]);
+    } catch (error) { console.warn(error); }
+  };
+  addEventListener("message", answer);
+  return true;
+}
