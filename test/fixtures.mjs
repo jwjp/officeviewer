@@ -331,6 +331,23 @@ export function makeDrawingDocx() {
   });
 }
 
+/** An entry of a table of contents with its stops in a style, default stops and a footer with an aligned tab. */
+export function makeTabsDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const line = (settings, body) => `<w:p><w:pPr>${settings}</w:pPr><w:r>${body}</w:r></w:p>`;
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"], ["/word/styles.xml", "wordprocessingml.styles"], ["/word/settings.xml", "wordprocessingml.settings"], ["/word/footer1.xml", "wordprocessingml.footer"]]),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": relationships([["rId1", "styles", "styles.xml"], ["rId2", "settings", "settings.xml"], ["rId3", "footer", "footer1.xml"]]),
+    "word/settings.xml": `${XML}<w:settings xmlns:w="${w}"><w:defaultTabStop w:val="1500"/></w:settings>`,
+    "word/styles.xml": `${XML}<w:styles xmlns:w="${w}"><w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:pPr><w:tabs><w:tab w:val="left" w:pos="3000"/><w:tab w:val="right" w:leader="dot" w:pos="9000"/></w:tabs></w:pPr></w:style>` +
+      '<w:style w:type="paragraph" w:styleId="Entry"><w:name w:val="Entry"/><w:basedOn w:val="Base"/><w:pPr><w:tabs><w:tab w:val="clear" w:pos="3000"/></w:tabs></w:pPr></w:style></w:styles>',
+    "word/footer1.xml": `${XML}<w:ftr xmlns:w="${w}">${line("", '<w:t>Left</w:t><w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/><w:t>Right</w:t>')}</w:ftr>`,
+    "word/document.xml": `${XML}<w:document xmlns:w="${w}" xmlns:r="${REL}"><w:body>${line('<w:pStyle w:val="Entry"/>', "<w:t>Chapter</w:t><w:tab/><w:t>12</w:t>")}${line('<w:ind w:left="750"/>', "<w:t>A</w:t><w:tab/><w:t>B</w:t>")}` +
+      '<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="12000" w:h="16838"/><w:pgMar w:top="1440" w:right="1500" w:bottom="1440" w:left="1500" w:header="700" w:footer="700"/></w:sectPr></w:body></w:document>',
+  });
+}
+
 /** Two sections with numbers of their own: three pages in Roman numbers, then pages from 5, all without saved breaks. */
 export function makeNumberedDocx() {
   const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";

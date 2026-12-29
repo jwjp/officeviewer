@@ -37,6 +37,7 @@ Every view has the same methods: `setZoom`, `zoomBy`, `goTo`, `find`, `findStep`
 
 - `paged-view.js` handles fixed-size pages. It is used directly for PDF and HWP and inside the frame for PPTX and ODP. Only pages near the viewport are drawn. The comment at the top lists what a document has to provide. `frame/slide-view.js` adds the full-screen presentation.
 - `frame/page-fields.js` writes page numbers into DOCX pages after they are split. The file only holds the numbers of its last page.
+- `frame/docx-tabs.js` finds the tab stops of DOCX paragraphs and their styles; `frame/tabs.js` sets the tabs of DOCX, ODT, ODP and RTF.
 - `frame/flow-view.js` scrolls through sheets of HTML. DOCX, ODT, RTF and EPUB use it, because they do not store page positions. `frame/paginate.js` splits pages that are too tall, which is every document that was not last saved by Word. In long documents the browser lays out only the pages in view, except pages with something over their edge, which would be cut off.
 - `engines/framed.js` forwards the same methods into the frame.
 
