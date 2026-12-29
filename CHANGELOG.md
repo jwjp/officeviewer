@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 - 2026-12-29
 
 - Long DOCX, ODT and RTF documents open and zoom faster.
 - DOCX: shapes, text boxes, groups and cover pages are shown.
