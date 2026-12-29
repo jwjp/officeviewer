@@ -4,7 +4,7 @@ import { applyLanguage, switchLanguage, t } from "./i18n.js";
 import { PagedView } from "./paged-view.js";
 import { fingerprint, forgetPlaces, keepPlace, placeOf } from "./places.js";
 import { reloadOf, shortcutOf } from "./shortcuts.js";
-import { openOtherLanguage, startSite } from "./site.js";
+import { editInHanpen, isSite, openOtherLanguage, startSite } from "./site.js";
 
 const $ = (id) => document.getElementById(id);
 const invoke = window.__TAURI__?.core?.invoke;
@@ -61,7 +61,7 @@ async function openDocument(name, read) {
     const opened = await openView(found.format, bytes);
     if (token !== openToken) return opened.view.destroy();
     view = opened.view;
-    current = { ...current, name, size, id, format: found.format, about: opened.about };
+    current = { ...current, name, size, id, format: found.format, about: opened.about, read };
     showDocument(opened.outline ?? []);
     if (place) {
       view.setPlace(place);
@@ -162,6 +162,7 @@ function showDocument(outline) {
   else $("viewer").querySelector(".scroller").setAttribute("aria-label", current.name);
   document.title = `${current.name} - Officeview`;
   $("presentButton").hidden = !SLIDES.includes(current.format);
+  $("editButton").hidden = !isSite || !current.format.startsWith("hwp");
   $("rotateButton").hidden = current.format !== "pdf";
   $("pagesButton").hidden = ["docx", "odt", "rtf", "epub"].includes(current.format);
   labelPages();
@@ -341,6 +342,10 @@ onClick("zoomOutButton", () => runAction("zoomOut"));
 onClick("findNextButton", () => runAction("findNext"));
 onClick("findPreviousButton", () => runAction("findPrevious"));
 onClick("printButton", print);
+onClick("editButton", () => {
+  const { name, read } = current;
+  if (!editInHanpen(name, read)) notify(t("popupBlocked"));
+});
 onClick("presentButton", present);
 onClick("backButton", () => { runAction("back"); view?.focus(); });
 onClick("rotateButton", () => view?.rotate());

@@ -77,3 +77,20 @@ test("the installed app keeps the engine and opens files from the system", async
   await page.evaluate((bytes) => window.launch({ files: [{ getFile: async () => new File([new Uint8Array(bytes)], "open.pdf") }] }), [...makePdf(["One"])]);
   await expect(page.locator("#fileName")).toHaveText("open.pdf");
 });
+
+test("HWP documents can be handed over to the editor on the same site", async ({ page, context }) => {
+  // Stands in for Hanpen, which is a project of its own.
+  await context.route("**/hwpeditor/**", (route) => route.fulfill({ contentType: "text/html", body: "<script>addEventListener('message', ({ data }) => { document.title = data.type + ' ' + data.name + ' ' + data.bytes.length; }); opener.postMessage({ type: 'hanpen-ready' }, location.origin);</script>" }));
+  await page.goto("/ko/hwp/");
+  await choose(page, "a.pdf", makePdf(["One"]));
+  await expect(page.locator("#pageCount")).toHaveText("/ 1");
+  await expect(page.locator("#editButton")).toBeHidden();
+  const bytes = await makeHwp("안녕하세요");
+  await choose(page, "문서.hwp", bytes);
+  await expect(page.locator(".hwp-text")).toContainText("안녕하세요");
+  const opened = context.waitForEvent("page");
+  await page.getByRole("button", { name: "한펜으로 편집" }).click();
+  const editor = await opened;
+  await expect(editor).toHaveTitle(`hanpen-open 문서.hwp ${bytes.length}`);
+  expect(new URL(editor.url()).pathname).toBe("/hwpeditor/");
+});
