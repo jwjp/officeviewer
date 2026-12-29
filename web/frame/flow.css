@@ -56,3 +56,17 @@
   .flow-body section.sheet:last-child { break-after: auto; }
   .flow-body section.epub.flowing { width: auto; min-height: 0; padding: 0; contain: none; }
 }
+/* Shapes of Word documents (docx-shapes.js). */
+.docx .shape { position: absolute; box-sizing: border-box; text-indent: 0; text-align: left; line-height: normal; }
+.docx .shape:is(.inline, .left, .right, .block) { position: relative; }
+.docx .shape.inline { display: inline-block; vertical-align: bottom; }
+.docx .shape.left { float: left; }
+.docx .shape.right { float: right; }
+.docx .shape.block { clear: both; }
+.docx .shape.above { z-index: 1; }
+.docx .shape.behind { z-index: -1; }
+.flow-body section.sheet:has(.shape.behind) { isolation: isolate; }
+.docx .shape > :is(svg, img) { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.docx .shape-text { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; }
+.docx .shape.grows > .shape-text { position: relative; min-height: inherit; }
+.docx .shape > svg { min-width: 1px; min-height: 1px; }

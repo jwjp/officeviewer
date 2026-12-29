@@ -1,6 +1,7 @@
 import { renderAsync } from "docx-preview";
 import JSZip from "jszip";
 import { prepareDocx } from "./docx-prepare.js";
+import { placeShapes, settleShapes } from "./docx-shapes.js";
 import { readyTabs } from "./docx-tabs.js";
 import { FlowView, problem, settle } from "./flow-view.js";
 import { numberPages } from "./page-fields.js";
@@ -81,7 +82,7 @@ runFrame(async (bytes, root, hooks) => {
   const view = new FlowView(root, hooks);
   const archive = await JSZip.loadAsync(bytes);
   const paged = await hasSavedPages(archive);
-  const { changed, math, alt, widths, fields, sections, tabs, tabDistance } = await prepareDocx(archive);
+  const { changed, math, alt, widths, fields, sections, tabs, tabDistance, shapes } = await prepareDocx(archive);
   if (changed) bytes = await archive.generateAsync({ type: "uint8array" });
   const model = await renderAsync(bytes, view.body, view.styles, {
     className: "docx",
@@ -100,6 +101,7 @@ runFrame(async (bytes, root, hooks) => {
   const levelOf = (node) => levels.get([...node.classList].find((name) => levels.has(name)));
   for (const section of view.body.querySelectorAll("section.docx")) section.classList.add("sheet");
   fillPlaces(view.body, { math, alt, widths });
+  placeShapes(view.body, shapes);
   await settle(view.body);
   readyTabs(view.body, tabs);
   setTabs(view.body, tabDistance);
@@ -110,6 +112,7 @@ runFrame(async (bytes, root, hooks) => {
   });
   numberPages([...view.body.querySelectorAll("section.sheet")], fields, sections);
   for (const edge of view.body.querySelectorAll("header, footer")) setTabs(edge, tabDistance);
+  settleShapes(view.body);
   view.start();
   return { view, outline: view.outline(levelOf) };
 });
