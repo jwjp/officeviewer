@@ -2,11 +2,14 @@
 // renderer leaves out. Their outlines are drawn here. Their text and pictures
 // are put into a table before the paragraph, so that the renderer draws them
 // with their styles, and are moved into the shape afterwards.
+import { VmlReader } from "./docx-vml.js";
 import { at, Colors, flag, kid, kids, num, val } from "./drawing-ml.js";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const PLACE = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PICTURE = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const SVG = "http://www.w3.org/2000/svg";
 const EMU = 9525;
 const LINES = [0, 6350, 12700, 19050];
@@ -14,7 +17,7 @@ const elements = (node, name) => [...node.getElementsByTagNameNS("*", name)];
 const px = (node, name) => (Number(node?.getAttribute(name)) || 0) / EMU;
 const round = (value) => Math.round(value * 100) / 100;
 
-export const hasShapes = (text) => /<(?:\w+:)?(?:wsp|wgp|wpc)[\s>]/.test(text);
+export const hasShapes = (text) => /<(?:\w+:)?(?:wsp|wgp|wpc|pict|object)[\s>]/.test(text);
 
 // Outlines
 
@@ -119,7 +122,7 @@ class ShapeReader extends Colors {
 
   read(node, w, h) {
     if (node.localName === "wsp") return this.shape(node, w, h);
-    if (node.localName === "pic") return { w, h, picture: this.picture(node, w, h) };
+    if (node.localName === "pic") return { w, h, picture: this.picture(node, w, h), crop: ["t", "r", "b", "l"].map((name) => (Number(at(node, "blipFill", "srcRect")?.getAttribute(name)) || 0) / 100000) };
     const frame = at(node, "grpSpPr", "xfrm");
     const [start, size] = [kid(frame, "chOff"), kid(frame, "chExt")];
     const [across, down] = [px(size, "cx") || w, px(size, "cy") || h];
@@ -188,6 +191,24 @@ function turnOf(frame) {
   return { turn: Number(frame?.getAttribute("rot")) / 60000 || 0, flipX: /^(1|true)$/.test(frame?.getAttribute("flipH") ?? ""), flipY: /^(1|true)$/.test(frame?.getAttribute("flipV") ?? "") };
 }
 
+/** A paragraph with a picture, given by the name of its file in the part. */
+function pictureOf(part, id, w, h) {
+  const make = (space, name, ...children) => {
+    const node = part.createElementNS(space, name);
+    node.append(...children);
+    return node;
+  };
+  const size = (node) => {
+    node.setAttribute("cx", Math.round(w * EMU));
+    node.setAttribute("cy", Math.round(h * EMU));
+    return node;
+  };
+  const blip = make(DRAWING, "a:blip");
+  blip.setAttributeNS(REL, "r:embed", id);
+  const picture = make(PICTURE, "pic:pic", make(PICTURE, "pic:blipFill", blip), make(PICTURE, "pic:spPr", make(DRAWING, "a:xfrm", make(DRAWING, "a:off"), size(make(DRAWING, "a:ext")))));
+  return make(WORD, "w:p", make(WORD, "w:r", make(WORD, "w:drawing", make(PLACE, "wp:inline", size(make(PLACE, "wp:extent")), make(DRAWING, "a:graphic", make(DRAWING, "a:graphicData", picture))))));
+}
+
 /** Where the document wants a drawing. */
 function placeOf(holder) {
   const axis = (name) => {
@@ -206,7 +227,7 @@ function placeOf(holder) {
   const wrap = [...holder.children].map((child) => /^wrap(.+)$/.exec(child.localName)?.[1]).find(Boolean) ?? "None";
   return {
     inline: holder.localName === "inline", x: axis("positionH"), y: axis("positionV"), wide: size("sizeRelH", "pctWidth"), high: size("sizeRelV", "pctHeight"),
-    wrap, behind: /^(1|true)$/.test(holder.getAttribute("behindDoc") ?? ""), gaps: ["distT", "distR", "distB", "distL"].map((name) => px(holder, name)),
+    wrap, behind: /^(1|true)$/.test(holder.getAttribute("behindDoc") ?? ""), order: Number(holder.getAttribute("relativeHeight")) || 0, gaps: ["distT", "distR", "distB", "distL"].map((name) => px(holder, name)),
   };
 }
 
@@ -221,6 +242,18 @@ export function takeShapes(part, theme, mark) {
     node.append(...children);
     return node;
   };
+  /** Puts a shape in the place of a drawing. `read(keep)` reads it. */
+  const take = (run, paragraph, read) => {
+    const cells = [];
+    const model = read((nodes) => {
+      const own = mark("box", true);
+      cells.push(make("w:tc", make("w:p", own), ...nodes));
+      return own.getAttributeNS(WORD, "name");
+    });
+    if (!model) return;
+    run.before(mark("shape", model));
+    if (cells.length) paragraph.before(make("w:tbl", make("w:tr", ...cells)));
+  };
   for (const drawing of elements(part, "drawing")) {
     const holder = kid(drawing, "anchor") ?? kid(drawing, "inline");
     const data = at(holder, "graphic", "graphicData");
@@ -228,21 +261,24 @@ export function takeShapes(part, theme, mark) {
     const run = drawing.closest("r");
     const paragraph = drawing.closest("p");
     if (!root || !run || !paragraph) continue;
-    const cells = [];
-    const keep = (nodes) => {
-      const own = mark("box", true);
-      cells.push(make("w:tc", make("w:p", own), ...nodes));
-      return own.getAttributeNS(WORD, "name");
-    };
     const extent = kid(holder, "extent");
-    const model = new ShapeReader(theme, keep).read(root, px(extent, "cx"), px(extent, "cy"));
     const hidden = flag(holder, "docPr") && /^(1|true)$/.test(kid(holder, "docPr").getAttribute("hidden") ?? "");
     const words = kid(holder, "docPr")?.getAttribute("descr")?.trim() ?? "";
     if (!hidden) {
-      run.before(mark("shape", { ...model, ...turnOf(at(root, "spPr", "xfrm") ?? at(root, "grpSpPr", "xfrm")), place: placeOf(holder), words }));
-      if (cells.length) paragraph.before(make("w:tbl", make("w:tr", ...cells)));
+      take(run, paragraph, (keep) => ({
+        ...new ShapeReader(theme, keep).read(root, px(extent, "cx"), px(extent, "cy")),
+        ...turnOf(at(root, "spPr", "xfrm") ?? at(root, "grpSpPr", "xfrm")), place: placeOf(holder), words,
+      }));
     }
     drawing.remove();
+  }
+  const old = new VmlReader(part);
+  for (const holder of [...elements(part, "pict"), ...elements(part, "object")]) {
+    const [run, paragraph] = [holder.closest("r"), holder.closest("p")];
+    // Newer drawings bring one of these along for older versions of Word.
+    if (!run || !paragraph || holder.closest("Fallback")) continue;
+    for (const root of old.roots(holder)) take(run, paragraph, (keep) => old.with(keep, (id, w, h) => keep([pictureOf(part, id, w, h)])).root(root));
+    holder.remove();
   }
 }
 
@@ -250,13 +286,14 @@ export function takeShapes(part, theme, mark) {
 
 let count = 0;
 
+function make(name, attributes, ...children) {
+  const node = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) if (value !== undefined && value !== null) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+}
+
 function drawOutline(model) {
-  const make = (name, attributes, ...children) => {
-    const node = document.createElementNS(SVG, name);
-    for (const [key, value] of Object.entries(attributes)) if (value !== undefined && value !== null) node.setAttribute(key, value);
-    node.append(...children);
-    return node;
-  };
   const { w, h, line, gradient } = model;
   // Lines are a box without a height or width, which would not be drawn.
   const svg = make("svg", { viewBox: `0 0 ${round(Math.max(w, 1))} ${round(Math.max(h, 1))}`, preserveAspectRatio: "none", "aria-hidden": "true" });
@@ -269,13 +306,24 @@ function drawOutline(model) {
     svg.append(make("marker", { id: `shape-end-${count}`, viewBox: "0 0 6 6", refX: 5, refY: 3, markerWidth: 5, markerHeight: 5, orient: "auto-start-reverse" }, make("path", { d: "M0 0L6 3L0 6Z", fill: line.color })));
   }
   const end = `url(#shape-end-${count})`;
-  svg.append(make("path", {
-    d: model.d, fill: gradient ? `url(#shape-fill-${count})` : model.fill ?? "none", stroke: line?.color ?? "none", "stroke-width": line && Math.max(0.5, line.width),
+  svg.append(make(model.art ? "text" : "path", {
+    ...(model.art ? wordsOf(model) : { d: model.d }), fill: gradient ? `url(#shape-fill-${count})` : model.fill ?? "none", stroke: line?.color ?? "none", "stroke-width": line && Math.max(0.5, line.width),
     "stroke-dasharray": line?.dash?.map((part) => part * line.width).join(" "), "vector-effect": "non-scaling-stroke",
     "marker-start": line && model.ends[0] ? end : null, "marker-end": line && model.ends[1] ? end : null,
   }));
+  if (model.art) svg.lastChild.textContent = model.art.words;
   if (model.flipX || model.flipY) svg.style.transform = `scale(${model.flipX ? -1 : 1}, ${model.flipY ? -1 : 1})`;
   return svg;
+}
+
+/** Words stretched to the size of the shape, as watermarks are. */
+function wordsOf({ w, h, art }) {
+  // The height is that of the letters, not of the line.
+  const deep = /[gjpqy,;]/.test(art.words) ? 0.93 : 0.72;
+  return {
+    x: 0, y: round((h * 0.72) / deep), textLength: round(w), lengthAdjust: "spacingAndGlyphs",
+    "font-size": round(h / deep), "font-family": art.family, "font-weight": art.bold ? "bold" : null, "font-style": art.italic ? "italic" : null,
+  };
 }
 
 /** `contentOf(name)` gives what the renderer made of the text or picture kept under a name. */
@@ -287,11 +335,17 @@ function drawShape(model, contentOf, isRoot = true) {
     const size = (share) => `${round(share * 100)}%`;
     Object.assign(node.style, { left: size(model.left), top: size(model.top), width: size(model.width), height: size(model.height) });
   }
-  if (model.d) node.append(drawOutline(model));
+  if (model.d || model.art) node.append(drawOutline(model));
   if (model.picture) {
     const image = contentOf(model.picture).map((child) => (child.matches?.("img") ? child : child.querySelector?.("img"))).find(Boolean);
     if (image) {
       image.removeAttribute("style");
+      const [top, right, bottom, left] = model.crop.map((size) => Math.min(0.99, Math.max(0, size)));
+      if (top || right || bottom || left) {
+        const [across, down] = [Math.max(0.01, 1 - left - right), Math.max(0.01, 1 - top - bottom)];
+        image.style.cssText = `width: ${round(100 / across)}%; height: ${round(100 / down)}%; left: ${round((-100 * left) / across)}%; top: ${round((-100 * top) / down)}%; inset-inline-end: auto; bottom: auto;`;
+        node.style.overflow = "hidden";
+      }
       if (model.flipX || model.flipY) image.style.transform = `scale(${model.flipX ? -1 : 1}, ${model.flipY ? -1 : 1})`;
       node.append(image);
     }
@@ -350,6 +404,8 @@ function isAside(x, width, paragraph) {
 /** Puts the shapes in the place of their marks. Those that text flows around get their final place here. */
 export function placeShapes(root, shapes) {
   const tables = new Set();
+  // Shapes that lie over each other have an order in the file.
+  const orders = [...new Set([...shapes.values()].map((model) => model.place?.order ?? 0))].sort((a, b) => a - b);
   const found = [...root.querySelectorAll('span[id^="officeview-shape-"]')].map((place) => {
     const paragraph = place.closest("p");
     const model = shapes.get(place.id);
@@ -383,6 +439,8 @@ export function placeShapes(root, shapes) {
     if (inline) node.classList.add("inline");
     else if (wrap === "None" || isAside(x, width, paragraph)) {
       node.classList.add(behind ? "behind" : "above");
+      const level = orders.indexOf(model.place.order) + 1;
+      node.style.zIndex = behind ? level - orders.length - 1 : level;
       node.dataset.place = JSON.stringify({ x, y, width, height });
     } else {
       const [start, room] = rangeOf("column", true, paragraph);

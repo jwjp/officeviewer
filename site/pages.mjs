@@ -63,7 +63,7 @@ export const pages = [
       description: "Read Word DOCX files in your browser without Microsoft Office. Tables, pictures, charts and footnotes are shown, and nothing is uploaded.",
       heading: "Open Word documents (DOCX)",
       intro: "Read a Word document without Microsoft Office and without sending it to an online service.",
-      can: ["Open DOCX, DOCM and DOTX files", "See tables, pictures, charts, equations, headers and footnotes", "Jump between headings with the table of contents", "Search, copy text and print", "Open files protected with a password, if you know it"],
+      can: ["Open DOCX, DOCM and DOTX files", "See tables, pictures, shapes, text boxes, charts, equations, headers and footnotes", "Jump between headings with the table of contents", "Search, copy text and print", "Open files protected with a password, if you know it"],
       know: ["Pages follow the breaks Word saved in the file. Positions and the page count can differ from Word.", "Macros never run.", "Older DOC files cannot be opened."],
     },
     ko: {
@@ -71,7 +71,7 @@ export const pages = [
       description: "Microsoft Office 없이 브라우저에서 워드(DOCX) 파일을 읽습니다. 표, 그림, 차트, 각주까지 표시하고 파일은 업로드하지 않습니다.",
       heading: "워드 파일(DOCX) 열기",
       intro: "Microsoft Office가 없어도, 온라인 서비스에 파일을 올리지 않고도 워드 문서를 읽을 수 있습니다.",
-      can: ["DOCX, DOCM, DOTX 파일 열기", "표, 그림, 차트, 수식, 머리글, 각주 보기", "목차로 제목 사이 이동하기", "찾기, 글자 복사, 인쇄", "암호를 알면 암호가 걸린 파일도 열기"],
+      can: ["DOCX, DOCM, DOTX 파일 열기", "표, 그림, 도형, 글상자, 차트, 수식, 머리글, 각주 보기", "목차로 제목 사이 이동하기", "찾기, 글자 복사, 인쇄", "암호를 알면 암호가 걸린 파일도 열기"],
       know: ["쪽 나눔은 Word가 파일에 저장한 표시를 따릅니다. 쪽 위치와 쪽수가 Word와 다를 수 있습니다.", "매크로는 실행하지 않습니다.", "구형 DOC 파일은 열 수 없습니다."],
     },
   },

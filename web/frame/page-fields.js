@@ -1,6 +1,7 @@
 // Page numbers in Word documents. The file only holds the numbers of the last
 // page that was laid out, so they are counted again for the pages shown.
 import { formatNumber } from "./numbering.js";
+import { drawBorders, readBorders } from "./page-borders.js";
 
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const elements = (node, name) => [...node.getElementsByTagNameNS("*", name)];
@@ -62,9 +63,9 @@ export function markSections(part, mark) {
   const numbers = sections.map((section) => {
     const type = [...section.children].find((child) => child.localName === "pgNumType");
     const start = Number.parseInt(attribute(type, "start") ?? "", 10);
-    return { start: Number.isFinite(start) ? start : undefined, format: FORMATS[attribute(type, "fmt")] ?? "1" };
+    return { start: Number.isFinite(start) ? start : undefined, format: FORMATS[attribute(type, "fmt")] ?? "1", borders: readBorders(section) };
   });
-  if (numbers.length < 2 && numbers.every(({ start, format }) => start === undefined && format === "1")) return;
+  if (numbers.length < 2 && numbers.every(({ start, format, borders }) => start === undefined && format === "1" && !borders)) return;
   const paragraphs = elements(part, "p").filter((paragraph) => !paragraph.parentNode.closest("p"));
   let from = 0;
   sections.forEach((section, index) => {
@@ -79,6 +80,12 @@ export function markSections(part, mark) {
 
 /** Writes the numbers into the pages. `fields` and `sections` are what the marks stand for, by their names. */
 export function numberPages(sheets, fields, sections) {
+  let borders = null;
+  for (const sheet of sheets) {
+    const own = sheet.querySelector('span[id^="officeview-section-"]');
+    if (own) ({ borders } = sections.get(own.id));
+    if (borders) drawBorders(sheet, borders, Boolean(own));
+  }
   let number = 0;
   let format = "1";
   let count = 0;

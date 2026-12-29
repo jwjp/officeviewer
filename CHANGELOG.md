@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 - 2026-12-29
 
 - Long DOCX, ODT and RTF documents open and zoom faster.
 - DOCX: shapes, text boxes, groups and cover pages are shown.
+- DOCX: drawings of Word 2007 and older, watermarks, embedded objects and check boxes of forms are shown, and so are borders around pages.
 - DOCX: text of content controls in tables is no longer lost.
 - DOCX: page numbers and page counts are those of the page, instead of the one the file was saved with.
 - DOCX: tabs reach their stops, so tables of contents have their dots and page numbers at the right edge.

@@ -126,6 +126,22 @@ function openControls(part) {
   }
 }
 
+/** Boxes to tick in forms are only a setting of a field, which the renderer leaves out. */
+function showCheckBoxes(part) {
+  for (const box of elements(part, "checkBox")) {
+    const run = box.closest("r");
+    if (box.parentNode.localName !== "ffData" || !run) continue;
+    const state = elements(box, "checked")[0] ?? elements(box, "default")[0];
+    const isOn = state && !/^(0|false|off)$/.test(state.getAttributeNS(WORD, "val") ?? "1");
+    const text = part.createElementNS(WORD, "w:t");
+    text.textContent = isOn ? "\u2612" : "\u2610";
+    const shown = part.createElementNS(WORD, "w:r");
+    const look = [...run.children].find((child) => child.localName === "rPr");
+    shown.append(...(look ? [look.cloneNode(true)] : []), text);
+    run.after(shown);
+  }
+}
+
 /** Leaves places in the main text, headers and notes. Returns the markup for each place. */
 async function markPlaces(archive) {
   const places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), changed: false };
@@ -138,9 +154,9 @@ async function markPlaces(archive) {
   const stops = [...texts.values()].some(hasTabs) ? new TabStops(await read("word/styles.xml"), await read("word/settings.xml")) : null;
   if (stops) places.tabDistance = stops.distance;
   for (const [entry, text] of texts) {
-    const counts = numbered && (hasPageFields(text) || (/document\d*\.xml$/i.test(entry.name) && (text.includes("pgNumType") || text.split("sectPr").length > 3)));
+    const counts = (numbered && (hasPageFields(text) || (/document\d*\.xml$/i.test(entry.name) && (text.includes("pgNumType") || text.split("sectPr").length > 3)))) || text.includes("pgBorders");
     const breaks = /document\d*\.xml$/i.test(entry.name) && !text.includes("lastRenderedPageBreak") && text.split("<w:sectPr").length > 2;
-    if (!breaks && !counts && !mayHaveControls(text) && !hasShapes(text) && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
+    if (!breaks && !counts && !mayHaveControls(text) && !text.includes("checkBox") && !hasShapes(text) && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
     const part = parse(text);
     if (!part) continue;
     const place = (kind) => {
@@ -155,13 +171,13 @@ async function markPlaces(archive) {
       known.set(own.getAttributeNS(WORD, "name"), value);
       return own;
     };
+    // Before the shapes, whose text gets paragraphs of its own for a while.
+    if (counts && /document\d*\.xml$/i.test(entry.name)) markSections(part, mark("section", places.sections));
     if (hasShapes(text)) takeShapes(part, theme, (kind, value) => mark(kind, places.shapes)(value));
     if (mayHaveControls(text)) openControls(part);
+    if (text.includes("checkBox")) showCheckBoxes(part);
     if (hasTabs(text)) stops.markIn(part, mark("tabs", places.tabs));
-    if (counts) {
-      markPageFields(part, mark("field", places.fields));
-      if (/document\d*\.xml$/i.test(entry.name)) markSections(part, mark("section", places.sections));
-    }
+    if (counts) markPageFields(part, mark("field", places.fields));
     for (const picture of elements(part, "pic")) {
       useFallback(picture);
       if (isEmpty(picture)) picture.remove();

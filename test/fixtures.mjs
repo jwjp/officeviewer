@@ -375,6 +375,28 @@ export function makeShapesDocx() {
   });
 }
 
+/** Drawings as Word 2007 wrote them: a watermark, a box in a group, an embedded object, a cropped picture, and a box to tick. */
+export function makeVmlDocx() {
+  const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const run = (body) => `<w:r>${body}</w:r>`;
+  const tick = (state) => `${run(`<w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:sizeAuto/><w:default w:val="${state}"/></w:checkBox></w:ffData></w:fldChar>`)}${run("<w:instrText> FORMCHECKBOX </w:instrText>")}${run('<w:fldChar w:fldCharType="end"/>')}`;
+  const names = `xmlns:w="${w}" xmlns:r="${REL}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"`;
+  return zip({
+    "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"], ["/word/header1.xml", "wordprocessingml.header"]]).replace("<Override", '<Default Extension="png" ContentType="image/png"/><Override'),
+    "_rels/.rels": relationships([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": relationships([["rId1", "header", "header1.xml"], ["rId2", "image", "media/dot.png"]]),
+    "word/media/dot.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
+    "word/header1.xml": `${XML}<w:hdr ${names}><w:p>${run('<w:pict><v:shape type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:300pt;height:75pt;rotation:315;z-index:-5;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="DRAFT"/></v:shape></w:pict>')}</w:p></w:hdr>`,
+    "word/document.xml": `${XML}<w:document ${names}><w:body>` +
+      `<w:p>${run('<w:pict><v:shapetype id="_x0000_t5" coordsize="21600,21600" adj="10800" path="m@0,l,21600r21600,xe"><v:formulas><v:f eqn="val #0"/></v:formulas></v:shapetype><v:group style="position:absolute;margin-left:75pt;margin-top:150pt;width:300pt;height:150pt;z-index:5;mso-position-horizontal-relative:page;mso-position-vertical-relative:page" coordorigin="100,0" coordsize="2000,1000">' +
+        '<v:shape type="#_x0000_t5" style="position:absolute;left:100;top:0;width:1000;height:1000" adj="5400" fillcolor="#12ab34 [3204]" stroked="f"/>' +
+        '<v:rect style="position:absolute;left:1100;top:0;width:1000;height:1000"><v:textbox><w:txbxContent><w:p><w:r><w:t>Old box</w:t></w:r></w:p></w:txbxContent></v:textbox></v:rect></v:group></w:pict>')}</w:p>` +
+      `<w:p>${run('<w:object><v:shape style="width:75pt;height:30pt" alt="Embedded sheet"><v:imagedata r:id="rId2" cropright=".5"/></v:shape></w:object>')}</w:p>` +
+      `<w:p>${tick(1)}${run("<w:t>Yes</w:t>")}${tick(0)}${run("<w:t>No</w:t>")}</w:p>` +
+      '<w:sectPr><w:headerReference w:type="default" r:id="rId1"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:pgBorders w:offsetFrom="page"><w:top w:val="double" w:sz="24" w:space="24" w:color="auto"/><w:left w:val="double" w:sz="24" w:space="24" w:color="auto"/><w:bottom w:val="double" w:sz="24" w:space="24" w:color="auto"/><w:right w:val="double" w:sz="24" w:space="24" w:color="auto"/></w:pgBorders></w:sectPr></w:body></w:document>',
+  });
+}
+
 /** An entry of a table of contents with its stops in a style, default stops and a footer with an aligned tab. */
 export function makeTabsDocx() {
   const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
