@@ -167,6 +167,28 @@ class OdfChart {
       const edge = own.stroke && own.stroke !== "none" ? this.line(own) : null;
       if (edge) series.border = edge;
     }
+    series.trends = kids(node, "chart:regression-curve").map((curve) => {
+      const trend = this.look(curve);
+      const equation = kid(curve, "chart:equation");
+      const type = { linear: "linear", logarithmic: "log", exponential: "exp", power: "power", polynomial: "poly", "moving-average": "movingAvg" }[trend["regression-type"]];
+      return type && {
+        type, order: number(trend["regression-max-degree"]), period: number(trend["regression-period"]), forward: number(trend["regression-extrapolate-forward"]), backward: number(trend["regression-extrapolate-backward"]),
+        intercept: trend["regression-force-intercept"] === "true" ? number(trend["regression-intercept-value"]) ?? 0 : undefined, name: trend["regression-curve-name"] || undefined,
+        line: this.line(trend, series.color), equation: equation?.getAttribute("chart:display-equation") === "true", square: equation?.getAttribute("chart:display-r-square") === "true",
+      };
+    }).filter(Boolean);
+    series.errors = kids(node, "chart:error-indicator").map((bars) => {
+      const error = this.look(bars);
+      const kind = { variance: "variance", "standard-deviation": "deviation", "standard-error": "standard", percentage: "percent", "error-margin": "margin", constant: "constant", "cell-range": "custom" }[error["error-category"]];
+      const list = (address) => this.range(address)?.map((cell) => cell.value ?? 0) ?? [];
+      // Fixed amounts can differ on both sides.
+      const amounts = { margin: ["error-margin", "error-margin"], constant: ["error-upper-limit", "error-lower-limit"] }[kind]?.map((name) => [number(error[name]) ?? 0]);
+      return kind && {
+        axis: bars.getAttribute("chart:dimension") === "x" ? "x" : "y", kind: amounts ? "custom" : kind, value: kind === "percent" ? number(error["error-percentage"]) : 1,
+        plus: error["error-upper-indicator"] === "true", minus: error["error-lower-indicator"] === "true",
+        more: amounts?.[0] ?? list(error["error-upper-range"]), less: amounts?.[1] ?? list(error["error-lower-range"]), line: this.line(error),
+      };
+    }).filter((bars) => bars && (bars.plus || bars.minus));
     let at = 0;
     for (const point of kids(node, "chart:data-point")) {
       const repeat = Math.min(MAX_CELLS, number(point.getAttribute("chart:repeated")) ?? 1);

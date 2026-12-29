@@ -214,6 +214,19 @@ class ChartReader {
       series.points.set(num(point, "idx"), { color: own === null ? "none" : own, border: edge ? { color: edge.color ?? "#404040", width: edge.width ?? 1 } : undefined, explode: num(point, "explosion") });
     }
     series.explode = num(node, "explosion");
+    series.trends = kids(node, "trendline").map((trend) => ({
+      type: val(trend, "trendlineType") ?? "linear", order: num(trend, "order"), period: num(trend, "period"), intercept: num(trend, "intercept"), forward: num(trend, "forward"), backward: num(trend, "backward"),
+      name: kid(trend, "name")?.textContent || undefined, line: this.line(kid(trend, "spPr")), equation: flag(trend, "dispEq"), square: flag(trend, "dispRSqr"),
+    }));
+    series.errors = kids(node, "errBars").map((bars) => {
+      const ends = val(bars, "errBarType") ?? "both";
+      const list = (name) => this.numbers(kid(bars, name));
+      return {
+        // Only charts with two value axes say which one is meant.
+        axis: val(bars, "errDir") ?? "y", kind: { cust: "custom", percentage: "percent", stdDev: "deviation", stdErr: "standard" }[val(bars, "errValType")] ?? "fixed", fromMean: true,
+        value: num(bars, "val"), plus: ends !== "minus", minus: ends !== "plus", more: list("plus"), less: list("minus"), cap: !flag(bars, "noEndCap"), line: this.line(kid(bars, "spPr")),
+      };
+    });
     const labels = kid(node, "dLbls");
     series.labels = this.labels(labels, {}) ?? group.labels;
     for (const own of kids(labels, "dLbl")) {

@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 - 2026-12-29
 
 - Links and contents of PDF documents lead to the exact place, and `Alt+Left` or the arrow button leads back.
 - Documents open where you stopped reading.
 - PDF pages can be turned.
 - Web and email links in Hangul documents work.
 - Document info shows the title, author and date.
+- Charts in DOCX, ODT and ODP documents show trend lines, their equations and error bars.
+- Opens DOCX documents with PDF pictures from Word for Mac, or with pictures that have no file.
 - EPUB: fonts that are mixed with the id of the book are used, and pictures and fonts of imported stylesheets are no longer lost.
 - Printing long PDF documents takes far less memory, and portrait and landscape pages each get paper that fits.
 - Zooming with two fingers, a trackpad or `Ctrl` and the wheel keeps the place under the pointer, also far into a document.

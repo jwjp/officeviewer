@@ -281,7 +281,8 @@ export class PagedView {
     try {
       await drawing.ready;
     } catch (error) {
-      if (state.pending !== drawing) return;
+      // Stopped, because the page went away or is drawn anew.
+      if (!state.alive || state.pending !== drawing) return;
       throw error;
     }
     if (!state.alive || state.pending !== drawing) return drawing.dispose();

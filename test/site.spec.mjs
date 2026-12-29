@@ -22,7 +22,7 @@ test("every page opens documents and links to the others", async ({ page }) => {
   await choose(page, "문서.hwp", await makeHwp("안녕하세요"));
   await expect(page.locator(".hwp-text")).toContainText("안녕하세요");
   await choose(page, "chart.docx", await makeDrawingDocx());
-  await expect(page.frameLocator(".document-frame").locator("section.docx img")).toHaveCount(2);
+  await expect(page.frameLocator(".document-frame").locator("section.docx img")).toHaveCount(3);
   expect(problems).toEqual([]);
 });
 

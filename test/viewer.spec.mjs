@@ -389,21 +389,21 @@ test.describe("drawings", () => {
   test("DOCX: charts and Windows drawings become pictures", async ({ page }) => {
     await open(page, "drawings.docx", await makeDrawingDocx());
     const pictures = frameOf(page).locator("section.docx img");
-    await expect(pictures).toHaveCount(2);
+    await expect(pictures).toHaveCount(3);
     for (const index of [0, 1]) await expect.poll(() => pictures.nth(index).evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
     if (!readable()) return;
     const drawings = await drawingsOf(page);
-    for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<"]) expect(drawings).toContain(text);
+    for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<", ">오름세<", ">y = 4x<", 'stroke="#ab12cd"']) expect(drawings).toContain(text);
   });
 
   test("ODT: charts are drawn from their numbers", async ({ page }) => {
     await open(page, "chart.odt", await makeOdt({ chart: true }));
     const pictures = frameOf(page).locator("img");
-    await expect(pictures).toHaveCount(1);
-    await expect.poll(() => pictures.evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
+    await expect(pictures).toHaveCount(2);
+    await expect.poll(() => pictures.last().evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
     if (!readable()) return;
     const drawings = await drawingsOf(page);
-    for (const text of ["Fruit", "사과", "배", 'fill="#12ab34"']) expect(drawings).toContain(text);
+    for (const text of ["Fruit", "사과", "배", 'fill="#12ab34"', "y = x²", "R² = 1.0000", ">Square<", 'stroke="#ab12cd"', 'stroke="#0fedcb"']) expect(drawings).toContain(text);
   });
 });
 
@@ -624,6 +624,85 @@ test("RTF: text, tables, notes, pages and links", async ({ page }) => {
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/rtf");
 });
 
+test("the desktop app explains missing files and keeps the document on F5", async ({ page }) => {
+  test.skip(test.info().project.name !== "web", "Only the desktop app has these commands");
+  const [pdf, slides] = [makePdf(["One", "Two"]), await makePptx(["Opening", "Middle"])];
+  await page.addInitScript((files) => {
+    window.cleared = 0;
+    const answers = {
+      startup_document: () => null,
+      prepare_update: () => null,
+      recent_documents: () => (window.cleared ? [] : ["gone.pdf", "large.pdf", "a.pdf", "b.pptx"].map((name, id) => ({ id, name, folder: "C:\\" }))),
+      clear_recent: () => { window.cleared += 1; },
+      read_document: ({ id }) => { if (typeof files[id] === "string") throw files[id]; return new Uint8Array(files[id]).buffer; },
+    };
+    window.__TAURI__ = { core: { invoke: async (name, values) => answers[name](values) } };
+  }, ["missing", "tooLarge", [...pdf], [...slides]]);
+  const recent = (name) => page.locator("#recentList button", { hasText: name });
+  for (const [name, text] of [["gone.pdf", "could not be found"], ["large.pdf", "limit is 200 MB"]]) {
+    await page.goto("/");
+    await recent(name).click();
+    await expect(page.locator("#problemText")).toContainText(text);
+    await expect(page.locator("#problemDetails")).toBeHidden();
+  }
+  await page.goto("/");
+  await recent("a.pdf").click();
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  await page.fill("#pageInput", "2");
+  await page.press("#pageInput", "Enter");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("officeview.places"))).toContain(",1,");
+  for (const key of ["F5", "Control+r"]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+    await expect(page.locator("#fileName")).toHaveText("a.pdf");
+  }
+
+  await page.goto("/");
+  await recent("b.pptx").click();
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  await frameOf(page).locator(".scroller").press("F5");
+  await expect(frameOf(page).locator(".page.shown")).toContainText("Opening");
+  await page.evaluate(() => document.exitFullscreen());
+
+  await page.goto("/");
+  await page.click("#clearRecentButton");
+  await expect(page.locator("#recent")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("officeview.places"))).toBeNull();
+});
+
+test("a page that goes away while it is drawn again is no error", async ({ page }) => {
+  page.problems = [];
+  page.on("pageerror", (error) => page.problems.push(error.message));
+  await page.goto("/");
+  const drawn = await page.evaluate(async () => {
+    const { PagedView } = await import(new URL("paged-view.js", document.querySelector('script[src$="app.js"]').src));
+    let count = 0;
+    const root = document.createElement("div");
+    root.style.cssText = "position:fixed;inset:0";
+    document.body.append(root);
+    const view = new PagedView(root, {
+      pageCount: 1,
+      fit: "raster",
+      sizeOf: () => ({ width: 100, height: 100 }),
+      renderPage() {
+        count += 1;
+        let stop;
+        const ready = count === 1 ? Promise.resolve() : new Promise((_, reject) => { stop = () => reject(new Error("stopped")); });
+        return { element: document.createElement("canvas"), ready, dispose: () => stop?.() };
+      },
+    });
+    const until = async (done) => { while (!done()) await new Promise((resolve) => setTimeout(resolve, 10)); };
+    await until(() => view.mounted.get(0)?.drawing);
+    view.setZoom(2);
+    await until(() => count === 2);
+    view.unmount(0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    root.remove();
+    return count;
+  });
+  expect(drawn).toBe(2);
+});
+
 test("printing draws every page and cleans up", async ({ page }) => {
   await page.addInitScript(() => {
     window.print = () => {
@@ -650,7 +729,10 @@ test("unsupported and broken files explain themselves", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("lang", "ko");
   await page.reload();
   await expect(page.locator("#openButton")).toHaveText("열기");
+  // The web version goes to the page in the other language. A file chosen before that would be lost.
+  const moved = test.info().project.name === "dist" ? page.waitForURL(/\d\/$/, { waitUntil: "load" }) : null;
   await page.click("#languageButton");
+  await moved;
   await expect(page.locator("#openButton")).toHaveText("Open");
   await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "", buffer: Buffer.from("HWP Document File V3.00 \x1a broken") });
   // The HWP engine is large, and here it is loaded for the first time.

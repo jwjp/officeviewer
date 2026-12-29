@@ -4,10 +4,13 @@
 //   title, legend: { text or side, size, color, bold, at: [x, y] in parts of the chart }
 //   groups: { kind, horizontal, stacked, percent, gap, overlap, hole, turn, second, vary, series }
 //   series: { name, color, line, marker, values, categories, xs, sizes, points, labels, smooth }
+//     trends: { type, order, period, intercept, forward, backward, name, line, equation, square }, see trend.js
+//     errors: { axis: "x" or "y", line, cap } and what errorRange() in trend.js takes
 //   axes: { title, min, max, step, hidden, reverse, format, grid, log, low, size, color, between }
 //
 // Three-dimensional charts are drawn flat.
 import { formatValue } from "./number-format.js";
+import { errorRange, trendOf } from "./trend.js";
 
 const PT = 96 / 72;
 const PALETTE = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"];
@@ -84,6 +87,10 @@ export function scaleFor(values, axis = {}, room = 300, { percent = false } = {}
   return { min, max, ticks, step, at: (value) => (value - min) / (max - min) };
 }
 
+const TRENDS = { linear: "Linear", exp: "Expon.", log: "Log.", power: "Power", poly: "Poly.", movingAvg: "Moving average" };
+const allowsTrends = (group) => !group.stacked && !group.percent && ["bar", "line", "scatter", "bubble", "area"].includes(group.kind);
+const xsOf = (series, free) => (free && series.xs ? series.xs : series.values.map((_, at) => at + 1));
+
 class Chart {
   constructor(model, width, height) {
     Object.assign(this, { model, width, height });
@@ -158,10 +165,16 @@ class Chart {
       if (!series) return [];
       return series.values.slice(0, 200).map((_, at) => ({ name: series.categories?.[at] ?? String(at + 1), color: series.pointColor(at), id: at }));
     }
-    return groups.flatMap((group) => group.series.map((series) => ({
+    const entries = groups.flatMap((group) => group.series.map((series) => ({
       name: series.name ?? "", color: series.color, series, id: series.index,
       line: ["line", "scatter", "radar"].includes(group.kind) && !group.filled, bubble: group.kind === "bubble",
     })));
+    // Trends come after all series, also in the numbers of the entries.
+    const trends = groups.flatMap((group) => (allowsTrends(group) ? group.series : []).flatMap((series) => (series.trends ?? []).map((trend) => [series, trend])));
+    return [...entries, ...trends.map(([series, trend], at) => ({
+      name: trend.name ?? `${TRENDS[trend.type] ?? "Trend"} (${series.name ?? ""})`, color: series.color, id: entries.length + at, line: true,
+      series: { line: { color: series.color, width: 1.5, dash: [1, 2], ...trend.line } },
+    }))];
   }
 
   drawLegend() {
@@ -393,7 +406,7 @@ class Chart {
     const useSecond = groups.some((group) => group.second);
     const [x, y, y2] = [model.x ?? {}, model.y ?? {}, model.y2 ?? {}];
     const between = groups.some((group) => group.kind === "bar") || (y.between ?? !groups.every((group) => group.kind === "area"));
-    const valuesOf = (second) => groups.filter((group) => Boolean(group.second) === second).flatMap((group) => group.series.flatMap((series) => [...series.tops, ...(group.stacked || group.kind === "bar" || group.kind === "area" ? series.bases : [])]));
+    const valuesOf = (second) => groups.filter((group) => Boolean(group.second) === second).flatMap((group) => group.series.flatMap((series) => [...series.tops, ...(group.stacked || group.kind === "bar" || group.kind === "area" ? series.bases : []), ...this.rangesOf(group, series, "y").flat()]));
 
     // The scales depend on the room and the room on the labels, so sizes are estimated once.
     const [left, top, right, bottom] = this.free;
@@ -402,7 +415,7 @@ class Chart {
     const isPercent = (second) => groups.some((group) => group.percent && Boolean(group.second) === second);
     const scale = scaleFor(valuesOf(false).length ? valuesOf(false) : valuesOf(true), y, along * 0.8, { percent: isPercent(false) });
     const scale2 = useSecond ? scaleFor(valuesOf(true), y2, along * 0.8, { percent: isPercent(true) }) : null;
-    const xScale = free ? scaleFor(all.flatMap((series) => series.xs ?? series.values.map((_, at) => at + 1)), x, across * 0.6) : null;
+    const xScale = free ? scaleFor(all.flatMap((series) => this.reachOf(series)), x, across * 0.6) : null;
     const formatOf = (axis, second) => (axis.format && axis.format !== "General" ? axis.format : isPercent(second) ? "0%" : axis.format ?? "General");
     const say = (axis, value, second = false) => formatValue(value / (axis.divide ?? 1), formatOf(axis, second));
     const sizeOf = (axis) => (axis.size ?? model.size ?? 10) * PT;
@@ -488,6 +501,13 @@ class Chart {
       else if (group.kind === "bubble") this.bubbles(group, { spot, labels, wide, high });
       else this.lines(group, { spot, labels, valueAt, alongAt, count });
     }
+    const toX = (value) => (free ? onX(flip(x, xScale.at(value))) : alongAt(value - 0.5));
+    for (const group of groups) {
+      for (const series of group.series) {
+        this.errorBars(group, series, { spot, flat, toX, valueAt });
+        if (allowsTrends(group)) for (const trend of series.trends ?? []) this.trend(series, trend, { free, flat, toX, toY: (value) => valueAt(value, group.second), area, labels });
+      }
+    }
     // Values beyond a fixed limit stop at the edge of the plot.
     const inside = this.out.splice(start);
     const [l, t, r, b] = area.map((value, index) => value + (index < 2 ? -6 : 6));
@@ -507,6 +527,68 @@ class Chart {
     this.axisTitle(flat ? x : y, left + (((flat ? x : y).title?.size ?? model.size ?? 10) * PT) * 0.8, (area[1] + area[3]) / 2, -90);
     if (scale2) this.axisTitle(y2, flat ? (area[0] + area[2]) / 2 : right - 2, flat ? top + this.size : (area[1] + area[3]) / 2, flat ? 0 : -90);
     for (const [label, px, py, options] of labels.slice(0, 2000)) this.label(label, px, py, options);
+  }
+
+  /** From where to where the error bars of a series go. Piles have theirs at the top. */
+  rangesOf(group, series, axis) {
+    const own = (series.errors ?? []).filter((error) => error.axis === axis);
+    if (!own.length || !["bar", "line", "scatter", "bubble", "area"].includes(group.kind) || group.percent) return [];
+    const values = axis === "x" ? xsOf(series, true) : series.values;
+    return own.flatMap((error) => values.slice(0, MAX_POINTS).map((value, at) => {
+      const range = errorRange(values, at, error);
+      const lift = axis === "y" && Number.isFinite(value) ? (series.tops[at] ?? value) - value : 0;
+      return range ? range.map((end) => end + lift) : [];
+    }));
+  }
+
+  errorBars(group, series, { spot, flat, toX, valueAt }) {
+    for (const axis of ["x", "y"]) {
+      const own = (series.errors ?? []).filter((error) => error.axis === axis);
+      const ranges = this.rangesOf(group, series, axis);
+      const each = ranges.length / (own.length || 1);
+      own.forEach((error, index) => {
+        const d = [];
+        ranges.slice(index * each, (index + 1) * each).forEach((range, at) => {
+          const point = range.length ? spot(group, series, at) : null;
+          if (!point) return;
+          const [a, b] = range.map((value) => (axis === "x" ? toX(value) : valueAt(value, group.second)));
+          const across = axis === "x" || flat;
+          const middle = (axis === "y" && series.middles?.[at]) || point[across ? 1 : 0];
+          const cap = error.cap === false ? [] : [a, b].filter((_, end) => (end ? error.plus !== false : error.minus !== false));
+          d.push(across ? `M${n(a)} ${n(middle)}H${n(b)}` : `M${n(middle)} ${n(a)}V${n(b)}`);
+          for (const end of cap) d.push(across ? `M${n(end)} ${n(middle - 4)}v8` : `M${n(middle - 4)} ${n(end)}h8`);
+        });
+        if (error.line !== null) this.path(d.join(""), { stroke: error.line?.color ?? "#404040", width: error.line?.width ?? 1, dash: error.line?.dash });
+      });
+    }
+  }
+
+  /** The numbers the axis along the points has to show. */
+  reachOf(series) {
+    const xs = xsOf(series, true);
+    const numbers = known(xs);
+    const ends = (series.trends ?? []).flatMap(({ forward = 0, backward = 0 }) => (numbers.length ? [Math.max(...numbers) + forward, Math.min(...numbers) - backward] : []));
+    return [...xs, ...ends, ...this.rangesOf({ kind: "scatter" }, { ...series, tops: series.values }, "x").flat()];
+  }
+
+  trend(series, trend, { free, flat, toX, toY, area, labels }) {
+    const xs = xsOf(series, free);
+    const points = series.values.map((value, at) => [xs[at], value]).filter((point) => point.every(Number.isFinite)).slice(0, MAX_POINTS);
+    if (free) points.sort(([a], [b]) => a - b);
+    const found = trendOf(points, trend);
+    if (!found) return;
+    let path = found.path;
+    if (!path) {
+      const [from, to] = [points[0][0] - (trend.backward ?? 0), points.at(-1)[0] + (trend.forward ?? 0)];
+      path = Array.from({ length: 61 }, (_, step) => from + ((to - from) * step) / 60).map((x) => [x, found.at(x)]);
+    }
+    const drawn = path.filter((point) => point.every(Number.isFinite)).map(([x, y]) => (flat ? [toY(y), toX(x)] : [toX(x), toY(y)])).filter((point) => point.every((value) => Math.abs(value) < 1e6));
+    if (drawn.length < 2) return;
+    if (trend.line !== null) this.path(`M${drawn.map((point) => point.map(n).join(" ")).join("L")}`, { stroke: trend.line?.color ?? series.color, width: trend.line?.width ?? 1.5, dash: trend.line ? trend.line.dash : [1, 2], extra: ' stroke-linejoin="round"' });
+    const text = [trend.equation && found.text, trend.square && found.closeness !== undefined && `R² = ${formatValue(found.closeness, "0.0000")}`].filter(Boolean).join("\n");
+    if (!text) return;
+    const [x, y] = drawn.at(-1);
+    labels.push([{ text }, Math.min(x, area[2]) - 4, Math.max(area[1] + this.size * 1.3, Math.min(y, area[3]) - this.size * 1.6), { anchor: "end" }]);
   }
 
   axisTitle(axis, x, y, turn) {
@@ -614,6 +696,7 @@ class Chart {
         if (!Number.isFinite(value)) continue;
         const from = at + margin + slot * unit * (1 - overlap);
         const [a, b] = [alongAt(from), alongAt(from + unit)];
+        (series.middles ??= [])[at] = (a + b) / 2;
         const [low, high] = [series.bases[at] ? valueAt(series.bases[at], group.second) : zero(group.second), valueAt(value, group.second)];
         const box = flat ? [Math.min(low, high), Math.min(a, b), Math.max(low, high), Math.max(a, b)] : [Math.min(a, b), Math.min(low, high), Math.max(a, b), Math.max(low, high)];
         if ((flat ? box[2] - box[0] : box[3] - box[1]) > 0) this.box(box, { fill: series.pointColor(at), ...this.outline(series, at) });

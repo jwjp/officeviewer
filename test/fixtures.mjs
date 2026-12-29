@@ -175,7 +175,7 @@ export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
       '<text:p><draw:frame text:anchor-type="as-char" svg:width="1cm" svg:height="1cm"><draw:image xlink:href="https://tracker.example/pixel.png"/></draw:frame></text:p>' +
       '<text:p text:style-name="Break">왼쪽<text:tab/>오른쪽</text:p>' +
       '<text:p><text:a xlink:href="https://example.com/odt">example link</text:a></text:p>' +
-      (chart ? '<text:p><draw:frame text:anchor-type="as-char" svg:width="10cm" svg:height="5cm"><draw:object xlink:href="./Object 1"/></draw:frame></text:p>' : "") +
+      (chart ? '<text:p><draw:frame text:anchor-type="as-char" svg:width="10cm" svg:height="5cm"><draw:object xlink:href="./Object 1"/></draw:frame><draw:frame text:anchor-type="as-char" svg:width="10cm" svg:height="5cm"><draw:object xlink:href="./Object 2"/></draw:frame></text:p>' : "") +
       "</office:text></office:body></office:document-content>",
   };
   if (chart) {
@@ -185,6 +185,14 @@ export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
       '<chart:title><text:p>Fruit</text:p></chart:title><chart:legend chart:legend-position="end"/><chart:plot-area><chart:axis chart:dimension="x"><chart:categories table:cell-range-address="local-table.$A$2:.$A$3"/></chart:axis>' +
       '<chart:series chart:values-cell-range-address="local-table.$B$2:.$B$3" chart:label-cell-address="local-table.$B$1"><chart:data-point chart:style-name="s"/><chart:data-point/></chart:series></chart:plot-area>' +
       `<table:table table:name="local-table">${[["", "Sold"], ["사과", 3], ["배", 1]].map((row) => `<table:table-row>${row.map(cell).join("")}</table:table-row>`).join("")}</table:table></chart:chart></office:chart></office:body></office:document-content>`;
+    // Points on y = x² with their trend and error bars of a tenth.
+    archive["Object 2/content.xml"] = `<office:document-content ${ns} xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><office:automatic-styles>` +
+      '<style:style style:name="t" style:family="chart"><style:chart-properties chart:regression-type="polynomial" loext:regression-max-degree="2" loext:regression-curve-name="Square"/><style:graphic-properties svg:stroke-color="#ab12cd"/></style:style>' +
+      '<style:style style:name="e" style:family="chart"><style:chart-properties chart:error-category="percentage" chart:error-percentage="10" chart:error-upper-indicator="true" chart:error-lower-indicator="true"/><style:graphic-properties svg:stroke-color="#0fedcb"/></style:style>' +
+      '</office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:scatter"><chart:legend chart:legend-position="end"/><chart:plot-area><chart:axis chart:dimension="x" chart:name="primary-x"/><chart:axis chart:dimension="y" chart:name="primary-y"/>' +
+      '<chart:series chart:values-cell-range-address="local-table.$B$2:.$B$5" chart:label-cell-address="local-table.$B$1"><chart:domain table:cell-range-address="local-table.$A$2:.$A$5"/>' +
+      '<chart:regression-curve chart:style-name="t"><chart:equation chart:display-equation="true" chart:display-r-square="true"/></chart:regression-curve><chart:error-indicator chart:dimension="y" chart:style-name="e"/></chart:series></chart:plot-area>' +
+      `<table:table table:name="local-table">${[["", "Area"], [1, 1], [2, 4], [3, 9], [5, 25]].map((row) => `<table:table-row>${row.map(cell).join("")}</table:table-row>`).join("")}</table:table></chart:chart></office:chart></office:body></office:document-content>`;
   }
   const file = new JSZip();
   // The type has to be the first entry and stored as it is.
@@ -297,11 +305,11 @@ export function makeEmf() {
   return Buffer.concat([header, ...records]);
 }
 
-/** A bar chart with two series in place of a picture, and a Windows drawing. */
+/** A bar chart with two series, a trend and error bars in place of a picture, and a Windows drawing. */
 export function makeDrawingDocx() {
   const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const cache = (kind, values) => `<c:${kind}><c:${kind === "strRef" ? "strCache" : "numCache"}><c:ptCount val="${values.length}"/>${values.map((value, index) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join("")}</c:${kind === "strRef" ? "strCache" : "numCache"}></c:${kind}>`;
-  const series = (index, name, values) => `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${cache("strRef", [name])}</c:tx><c:cat>${cache("strRef", ["봄", "여름"])}</c:cat><c:val>${cache("numRef", values)}</c:val></c:ser>`;
+  const series = (index, name, values, extra = "") => `<c:ser><c:idx val="${index}"/><c:order val="${index}"/><c:tx>${cache("strRef", [name])}</c:tx>${extra}<c:cat>${cache("strRef", ["봄", "여름"])}</c:cat><c:val>${cache("numRef", values)}</c:val></c:ser>`;
   const frame = (body, uri) => `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="3810000" cy="1905000"/><a:graphic><a:graphicData uri="${uri}">${body}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
   return zip({
     "[Content_Types].xml": contentTypes([["/word/document.xml", "wordprocessingml.document.main"], ["/word/charts/chart1.xml", "drawingml.chart"]])
@@ -310,11 +318,15 @@ export function makeDrawingDocx() {
     "word/_rels/document.xml.rels": relationships([["rId1", "chart", "charts/chart1.xml"], ["rId2", "image", "media/image1.emf"]]),
     "word/media/image1.emf": makeEmf(),
     "word/charts/chart1.xml": `${XML}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>` +
-      `<c:title><c:tx><c:rich><a:p><a:r><a:t>계절별 &lt;판매&gt;</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${series(0, "작년", [3, 5])}${series(1, "올해", [4, 8])}` +
+      `<c:title><c:tx><c:rich><a:p><a:r><a:t>계절별 &lt;판매&gt;</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${series(0, "작년", [3, 5])}${series(1, "올해", [4, 8], '<c:trendline><c:name>오름세</c:name><c:trendlineType val="linear"/><c:dispRSqr val="0"/><c:dispEq val="1"/></c:trendline><c:errBars><c:errBarType val="both"/><c:errValType val="fixedVal"/><c:noEndCap val="0"/><c:val val="3"/><c:spPr><a:ln w="19050"><a:solidFill><a:srgbClr val="AB12CD"/></a:solidFill></a:ln></c:spPr></c:errBars>')}` +
       '<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/><c:majorGridlines/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>',
     "word/document.xml": `${XML}<w:document xmlns:w="${w}" xmlns:r="${REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>` +
       frame('<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId1"/>', "http://schemas.openxmlformats.org/drawingml/2006/chart") +
       frame('<pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3810000" cy="1905000"/></a:xfrm></pic:spPr></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      frame('<pic:pic><pic:nvPicPr/><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="ma"><pic:blipFill><a:blip r:embed="rId9"/></pic:blipFill></mc:Choice>' +
+        '<mc:Fallback><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill></mc:Fallback></mc:AlternateContent><pic:spPr/></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      frame('<pic:pic><pic:spPr/></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
+      frame('<pic:pic><pic:blipFill><a:blip r:link="rId9"/></pic:blipFill><pic:spPr/></pic:pic>', "http://schemas.openxmlformats.org/drawingml/2006/picture") +
       "</w:body></w:document>",
   });
 }

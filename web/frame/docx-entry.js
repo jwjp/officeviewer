@@ -88,7 +88,7 @@ runFrame(async (bytes, root, hooks) => {
     renderAltChunks: false,
     renderComments: false,
   });
-  // What the renderer writes for a picture outside of the file.
+  // What the renderer writes for a picture that is not in the file.
   for (const image of view.body.querySelectorAll('img[src="null"]')) image.removeAttribute("src");
   const levels = headingLevels(model);
   const levelOf = (node) => levels.get([...node.classList].find((name) => levels.has(name)));

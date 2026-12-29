@@ -84,7 +84,7 @@ class Story {
 const levelOf = (props) => props.depth || (props.table ? 1 : 0);
 const newRow = () => ({ cells: [], next: {}, borders: {}, padding: {} });
 
-export class RtfReader {
+class RtfReader {
   constructor(bytes) {
     this.bytes = bytes;
     this.codepage = 1252;

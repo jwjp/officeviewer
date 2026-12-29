@@ -99,6 +99,19 @@ function breakSections(part) {
   });
 }
 
+/** Pictures without a file in the document. The renderer fails on some of them and asks for "null" for others. */
+const isEmpty = (picture) => !attribute(elements(picture, "blip")[0], "embed") || !elements(picture, "spPr").length;
+const mayHaveEmpty = (text) => (text.match(/<(?:\w+:)?pic[\s>]/g)?.length ?? 0) > (text.match(/<(?:\w+:)?blip\s[^>]*\bembed="[^"]/g)?.length ?? 0);
+
+// Word for Mac stores PDF pictures with a usual picture as the fallback.
+const PDF_PICTURE = /nvPicPr>\s*<(?:\w+:)?AlternateContent\b/;
+
+function useFallback(picture) {
+  for (const choice of [...picture.children].filter((child) => child.localName === "AlternateContent")) {
+    choice.replaceWith(...[...choice.children].find((child) => child.localName === "Fallback")?.childNodes ?? []);
+  }
+}
+
 /** Leaves places in the main text, headers and notes. Returns the markup for each place. */
 async function markPlaces(archive) {
   const places = { math: new Map(), alt: new Map(), widths: new Map(), changed: false };
@@ -106,7 +119,7 @@ async function markPlaces(archive) {
   for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) {
     const text = await entry.async("string");
     const breaks = /document\d*\.xml$/i.test(entry.name) && !text.includes("lastRenderedPageBreak") && text.split("<w:sectPr").length > 2;
-    if (!breaks && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
+    if (!breaks && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
     const part = parse(text);
     if (!part) continue;
     const place = (kind) => {
@@ -116,6 +129,10 @@ async function markPlaces(archive) {
       mark.setAttributeNS(WORD, "w:name", `officeview-${kind}-${count}`);
       return mark;
     };
+    for (const picture of elements(part, "pic")) {
+      useFallback(picture);
+      if (isEmpty(picture)) picture.remove();
+    }
     for (const equation of elements(part, "oMath")) {
       const own = equation.parentNode.localName === "oMathPara" ? equation.parentNode : null;
       const node = readMath(equation);
