@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeTableDocx } from "./fixtures.mjs";
+import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeTableDocx, makeTabsDocx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -213,6 +213,39 @@ test("DOCX: only visible pages of a long document are laid out, and wide tables 
   await expect(page.locator("#pageInput")).toHaveValue("20");
   await expect.poll(() => frame.locator("section.sheet").nth(19).evaluate((sheet) => Math.round(sheet.getBoundingClientRect().top))).toBe(16);
   expect(await read()).toEqual(before);
+});
+
+test("DOCX: page numbers are those of the pages shown", async ({ page }) => {
+  await open(page, "numbers.docx", await makeNumberedDocx());
+  await expect(page.locator("#tools")).toBeVisible();
+  const feet = await frameOf(page).locator(".flow-body").evaluate((body) => [...body.querySelectorAll("section.sheet")]
+    .map((sheet) => [/First/.test(sheet.textContent) ? 1 : 2, sheet.querySelector("footer").textContent, getComputedStyle(sheet.querySelectorAll("footer p > span")[1]).fontWeight]));
+  const [first, second] = [1, 2].map((part) => feet.filter((foot) => foot[0] === part).length);
+  expect(first).toBeGreaterThan(1);
+  expect(second).toBeGreaterThan(1);
+  const roman = ["i", "ii", "iii", "iv", "v", "vi"];
+  expect(feet).toEqual(feet.map(([part], index) => [part,
+    part === 1 ? `Page ${roman[index]} of ${feet.length}, part ${first}.` : `Page ${index - first + 5} of ${feet.length}, part ${second}.`, "700"]));
+});
+
+test("DOCX: text after a tab is at its stop", async ({ page }) => {
+  await open(page, "tabs.docx", await makeTabsDocx());
+  await expect(page.locator("#tools")).toBeVisible();
+  // Where the last words start and end, in twips from the margin.
+  const places = await frameOf(page).locator("section.sheet").evaluate((sheet) => {
+    const scale = sheet.getBoundingClientRect().width / 12000;
+    return [...sheet.querySelectorAll("p")].map((paragraph) => {
+      const range = new Range();
+      range.selectNodeContents(paragraph.querySelector(".tab").parentElement.lastChild);
+      const box = range.getBoundingClientRect();
+      return [box.left, box.right].map((edge) => (edge - sheet.getBoundingClientRect().left) / scale - 1500);
+    });
+  });
+  const near = (value, wanted) => expect(Math.abs(value - wanted)).toBeLessThan(40);
+  near(places[0][1], 9000);
+  near(places[1][0], 1500);
+  near(places[2][1], 9000);
+  await expect(frameOf(page).locator(".tab").first()).toHaveCSS("border-bottom-style", "dotted");
 });
 
 test("DOCX: a document without saved breaks is split into pages", async ({ page }) => {

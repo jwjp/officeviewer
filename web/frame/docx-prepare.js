@@ -3,10 +3,12 @@
 // Equations, marks of notes, column breaks and settings of table rows get a
 // bookmark, which the renderer turns into an empty element that can be found afterwards.
 import { chartToSvg } from "./chart.js";
+import { hasTabs, TabStops } from "./docx-tabs.js";
 import { mathToMarkup } from "./math.js";
 import { metafileToSvg } from "./metafile.js";
 import { formatValue } from "./number-format.js";
 import { readOoxmlChart, themeColors } from "./ooxml-chart.js";
+import { hasPageFields, markPageFields, markSections } from "./page-fields.js";
 
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -114,12 +116,18 @@ function useFallback(picture) {
 
 /** Leaves places in the main text, headers and notes. Returns the markup for each place. */
 async function markPlaces(archive) {
-  const places = { math: new Map(), alt: new Map(), widths: new Map(), changed: false };
+  const places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), changed: false };
   let count = 0;
-  for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) {
-    const text = await entry.async("string");
+  const texts = new Map();
+  for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) texts.set(entry, await entry.async("string"));
+  const numbered = [...texts.values()].some(hasPageFields);
+  const read = async (path) => parse(await archive.file(path)?.async("string") ?? "");
+  const stops = [...texts.values()].some(hasTabs) ? new TabStops(await read("word/styles.xml"), await read("word/settings.xml")) : null;
+  if (stops) places.tabDistance = stops.distance;
+  for (const [entry, text] of texts) {
+    const counts = numbered && (hasPageFields(text) || (/document\d*\.xml$/i.test(entry.name) && (text.includes("pgNumType") || text.split("sectPr").length > 3)));
     const breaks = /document\d*\.xml$/i.test(entry.name) && !text.includes("lastRenderedPageBreak") && text.split("<w:sectPr").length > 2;
-    if (!breaks && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
+    if (!breaks && !counts && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
     const part = parse(text);
     if (!part) continue;
     const place = (kind) => {
@@ -129,6 +137,16 @@ async function markPlaces(archive) {
       mark.setAttributeNS(WORD, "w:name", `officeview-${kind}-${count}`);
       return mark;
     };
+    const mark = (kind, known) => (value) => {
+      const own = place(kind);
+      known.set(own.getAttributeNS(WORD, "name"), value);
+      return own;
+    };
+    if (hasTabs(text)) stops.markIn(part, mark("tabs", places.tabs));
+    if (counts) {
+      markPageFields(part, mark("field", places.fields));
+      if (/document\d*\.xml$/i.test(entry.name)) markSections(part, mark("section", places.sections));
+    }
     for (const picture of elements(part, "pic")) {
       useFallback(picture);
       if (isEmpty(picture)) picture.remove();
@@ -178,18 +196,18 @@ async function markPlaces(archive) {
 
 /**
  * Changes the opened package. Says whether it did, and gives the equations,
- * the descriptions of pictures and the widths of columns by the name of their
- * place. Anything that goes wrong leaves the document as it was.
+ * the descriptions of pictures, the widths of columns, the page numbers,
+ * the numbering of sections and the tab stops by the name of their place. Anything that goes wrong leaves the document as it was.
  */
 export async function prepareDocx(archive) {
-  let places = { math: new Map(), alt: new Map(), widths: new Map(), changed: false };
+  let places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), changed: false };
   try {
     places = await markPlaces(archive);
   } catch (error) {
     console.warn("Equations could not be read", error);
   }
   const drawn = await drawPictures(archive);
-  return { changed: places.changed || drawn, math: places.math, alt: places.alt, widths: places.widths };
+  return { ...places, changed: places.changed || drawn };
 }
 
 async function drawPictures(archive) {

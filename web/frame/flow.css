@@ -31,7 +31,7 @@
 .rtf p.holder { height: 0; font-size: 0; }
 .rtf table { border-collapse: collapse; table-layout: fixed; }
 .rtf td { padding: 0; vertical-align: top; }
-.rtf .tab { display: inline-block; text-indent: 0; }
+:is(.rtf, .docx) .tab { display: inline-block; text-indent: 0; }
 .rtf .picture { display: inline-block; overflow: hidden; text-indent: 0; vertical-align: bottom; }
 .rtf .picture img { display: block; max-width: none; }
 .rtf .shape { display: inline-block; box-sizing: border-box; text-indent: 0; }
