@@ -624,6 +624,52 @@ test("RTF: text, tables, notes, pages and links", async ({ page }) => {
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/rtf");
 });
 
+test("the desktop app explains missing files and keeps the document on F5", async ({ page }) => {
+  test.skip(test.info().project.name !== "web", "Only the desktop app has these commands");
+  const [pdf, slides] = [makePdf(["One", "Two"]), await makePptx(["Opening", "Middle"])];
+  await page.addInitScript((files) => {
+    window.cleared = 0;
+    const answers = {
+      startup_document: () => null,
+      prepare_update: () => null,
+      recent_documents: () => (window.cleared ? [] : ["gone.pdf", "large.pdf", "a.pdf", "b.pptx"].map((name, id) => ({ id, name, folder: "C:\\" }))),
+      clear_recent: () => { window.cleared += 1; },
+      read_document: ({ id }) => { if (typeof files[id] === "string") throw files[id]; return new Uint8Array(files[id]).buffer; },
+    };
+    window.__TAURI__ = { core: { invoke: async (name, values) => answers[name](values) } };
+  }, ["missing", "tooLarge", [...pdf], [...slides]]);
+  const recent = (name) => page.locator("#recentList button", { hasText: name });
+  for (const [name, text] of [["gone.pdf", "could not be found"], ["large.pdf", "limit is 200 MB"]]) {
+    await page.goto("/");
+    await recent(name).click();
+    await expect(page.locator("#problemText")).toContainText(text);
+    await expect(page.locator("#problemDetails")).toBeHidden();
+  }
+  await page.goto("/");
+  await recent("a.pdf").click();
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  await page.fill("#pageInput", "2");
+  await page.press("#pageInput", "Enter");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("officeview.places"))).toContain(",1,");
+  for (const key of ["F5", "Control+r"]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+    await expect(page.locator("#fileName")).toHaveText("a.pdf");
+  }
+
+  await page.goto("/");
+  await recent("b.pptx").click();
+  await expect(page.locator("#pageCount")).toHaveText("/ 2");
+  await frameOf(page).locator(".scroller").press("F5");
+  await expect(frameOf(page).locator(".page.shown")).toContainText("Opening");
+  await page.evaluate(() => document.exitFullscreen());
+
+  await page.goto("/");
+  await page.click("#clearRecentButton");
+  await expect(page.locator("#recent")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("officeview.places"))).toBeNull();
+});
+
 test("printing draws every page and cleans up", async ({ page }) => {
   await page.addInitScript(() => {
     window.print = () => {
@@ -650,7 +696,10 @@ test("unsupported and broken files explain themselves", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("lang", "ko");
   await page.reload();
   await expect(page.locator("#openButton")).toHaveText("열기");
+  // The web version goes to the page in the other language. A file chosen before that would be lost.
+  const moved = test.info().project.name === "dist" ? page.waitForURL(/\d\/$/, { waitUntil: "load" }) : null;
   await page.click("#languageButton");
+  await moved;
   await expect(page.locator("#openButton")).toHaveText("Open");
   await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "", buffer: Buffer.from("HWP Document File V3.00 \x1a broken") });
   // The HWP engine is large, and here it is loaded for the first time.
