@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Links and contents of PDF documents lead to the exact place, and `Alt+Left` or the arrow button leads back.
+- Documents open where you stopped reading.
+- PDF pages can be turned.
+- Web and email links in Hangul documents work.
+- Document info shows the title, author and date.
+- EPUB: fonts that are mixed with the id of the book are used, and pictures and fonts of imported stylesheets are no longer lost.
+- Printing long PDF documents takes far less memory, and portrait and landscape pages each get paper that fits.
+- Zooming with two fingers, a trackpad or `Ctrl` and the wheel keeps the place under the pointer, also far into a document.
+- Scrolling fast through Hangul documents no longer waits for pages that were passed.
+- Windows app: says when a recent document is missing or too large, `F5` no longer loses the document and starts a presentation.
+
 ## 0.1.6 - 2026-12-28
 
 - Opens Word, PowerPoint, ODT and ODP files that are protected with a password.

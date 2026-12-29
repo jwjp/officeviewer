@@ -1,11 +1,16 @@
+import { dateOf } from "../about.js";
+import { linkOver } from "./link.js";
+
 class HwpWorker {
   constructor() {
     this.worker = new Worker(new URL("./hwp-worker.js", import.meta.url), { type: "module" });
-    this.waiting = new Map();
-    this.nextId = 1;
+    // One call at a time, so that pages that were scrolled past can still be left out.
+    this.line = [];
+    this.running = null;
     this.worker.addEventListener("message", ({ data }) => {
-      const call = this.waiting.get(data.id);
-      this.waiting.delete(data.id);
+      const call = this.running;
+      this.running = null;
+      this.next();
       if (data.error !== undefined) call?.reject(new Error(data.error));
       else call?.resolve(data.result);
     });
@@ -14,19 +19,33 @@ class HwpWorker {
     });
   }
 
-  call(name, args) {
+  /** Resolves to undefined when `isWanted` says no once its turn comes. */
+  call(name, args, isWanted = () => true) {
     if (this.failure) return Promise.reject(this.failure);
     return new Promise((resolve, reject) => {
-      const id = this.nextId++;
-      this.waiting.set(id, { resolve, reject });
-      this.worker.postMessage({ id, name, args });
+      this.line.push({ name, args, isWanted, resolve, reject });
+      this.next();
     });
+  }
+
+  next() {
+    while (!this.running && this.line.length) {
+      const call = this.line.shift();
+      if (!call.isWanted()) {
+        call.resolve(undefined);
+        continue;
+      }
+      this.running = call;
+      this.worker.postMessage({ name: call.name, args: call.args });
+    }
   }
 
   fail(error) {
     this.failure = error;
-    this.waiting.forEach((call) => call.reject(error));
-    this.waiting.clear();
+    this.running?.reject(error);
+    this.line.forEach((call) => call.reject(error));
+    this.running = null;
+    this.line = [];
     this.worker.terminate();
   }
 }
@@ -34,7 +53,7 @@ class HwpWorker {
 const needsPassword = (error) => /비밀번호가 필요한|PASSWORD_REQUIRED/i.test(error.message);
 const wrongPassword = (error) => /비밀번호가 일치하지 않/.test(error.message);
 
-export async function openHwp(bytes, { askPassword }) {
+export async function openHwp(bytes, { askPassword, onLink }) {
   const worker = new HwpWorker();
   try {
     let password;
@@ -42,7 +61,7 @@ export async function openHwp(bytes, { askPassword }) {
       try {
         const { sizes, outline } = await worker.call("open", { bytes, password });
         if (!sizes.length) throw new Error("The document has no pages");
-        return new HwpDocument(worker, sizes, outline);
+        return new HwpDocument(worker, sizes, outline, onLink);
       } catch (error) {
         if (!needsPassword(error) && !wrongPassword(error)) throw error;
         password = await askPassword(wrongPassword(error));
@@ -58,11 +77,12 @@ export async function openHwp(bytes, { askPassword }) {
 class HwpDocument {
   fit = "fill";
 
-  constructor(worker, sizes, outline) {
+  constructor(worker, sizes, outline, onLink) {
     this.worker = worker;
     this.sizes = sizes;
     this.pageCount = sizes.length;
     this.entries = outline;
+    this.onLink = onLink;
     this.texts = new Map();
   }
 
@@ -75,7 +95,7 @@ class HwpDocument {
     image.draggable = false;
     let url = null;
     let disposed = false;
-    const ready = this.worker.call("svg", { page: index }).then((svg) => {
+    const ready = this.worker.call("svg", { page: index }, () => !disposed).then((svg) => {
       if (disposed) return undefined;
       url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
       image.src = url;
@@ -97,7 +117,7 @@ class HwpDocument {
   }
 
   async textLayer(index) {
-    const runs = await this.pageText(index);
+    const [runs, links] = await Promise.all([this.pageText(index), this.worker.call("links", { page: index })]);
     const { width, height } = this.sizes[index];
     const element = document.createElement("div");
     element.className = "overlay hwp-text";
@@ -115,6 +135,11 @@ class HwpDocument {
       element.append(span);
       return span;
     });
+    for (const { url, x, y, w, h } of links) {
+      const link = linkOver(url, () => this.onLink({ url }));
+      link.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+      element.append(link);
+    }
     return { element, spans };
   }
 
@@ -125,6 +150,11 @@ class HwpDocument {
       level: Math.max(0, (entry.level ?? 1) - 1),
       page: Math.max(0, (entry.page ?? 1) - 1),
     }));
+  }
+
+  async about() {
+    const { title, author, lastSavedAt, createdAt } = await this.worker.call("about");
+    return { title, author, modified: dateOf(lastSavedAt ?? createdAt) };
   }
 
   destroy() { this.worker.fail(new Error("closed")); }

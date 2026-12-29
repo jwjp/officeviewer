@@ -42,7 +42,7 @@ export function readZipEntries(bytes) {
 }
 
 /** The text of a small ZIP entry, or "" when it is missing or cannot be read. */
-async function readSmallEntry(bytes, entry, limit = 1024) {
+export async function readSmallEntry(bytes, entry, limit = 1024) {
   if (!entry || entry.packed > limit || entry.start + 30 > bytes.length) return "";
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const from = entry.start + 30 + view.getUint16(entry.start + 26, true) + view.getUint16(entry.start + 28, true);

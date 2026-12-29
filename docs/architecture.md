@@ -33,7 +33,7 @@ The browser tests run against both `web/` and `dist/`.
 
 ## Views
 
-Every view has the same methods: `setZoom`, `zoomBy`, `goTo`, `find`, `findStep`, `setSide`, `print`, `focus` and `destroy`.
+Every view has the same methods: `setZoom`, `zoomBy`, `goTo`, `find`, `findStep`, `setSide`, `setPlace`, `back`, `print`, `focus` and `destroy`. A place is `{ page, ratio }`, how far the top of the view is down a page. `trail.js` keeps the places before each jump, and `places.js` the last one of each document.
 
 - `paged-view.js` handles fixed-size pages. It is used directly for PDF and HWP and inside the frame for PPTX and ODP. Only pages near the viewport are drawn. The comment at the top lists what a document has to provide. `frame/slide-view.js` adds the full-screen presentation.
 - `frame/flow-view.js` scrolls through sheets of HTML. DOCX, ODT, RTF and EPUB use it, because they do not store page positions. `frame/paginate.js` splits pages that are too tall, which is every document that was not last saved by Word.
@@ -59,4 +59,5 @@ The page never handles paths. `lib.rs` keeps the files the user chose and gives 
 - **Pages:** `frame/paginate.js` measures the text in one column, lays it out with `layoutPages()`, which needs no DOM, and then moves the pieces. A footnote takes room on the page of its mark; a long one goes on on the next pages. Long table rows are cut between the lines of their cells, `data-heading` rows are repeated, and a cell at the edge of a page takes the line its neighbour had. Columns of different widths are measured once for each width, and there table rows stay whole.
 - **RTF:** `rtf-reader.js` has no DOM, so Node can test it.
 - **ODT:** the library that was tried dropped headers, frames and headings, so the converter is our own.
-- **EPUB:** obfuscated fonts fall back to system fonts. Existing reader libraries show chapters in same-origin frames, which would give a book access to the app, so chapters are placed in the sandboxed frame instead. `@scope` keeps the styles of each chapter apart, and links carry the chapter number because ids repeat.
+- **Printing:** a drawn PDF page is a bitmap of about 14 MB, so each one is turned into a picture file before the next is drawn. `paper.js` gives every page size a named `@page`.
+- **EPUB:** `frame/epub-fonts.js` undoes the mixing of fonts with the id of the book; any other encryption counts as copy protection. Existing reader libraries show chapters in same-origin frames, which would give a book access to the app, so chapters are placed in the sandboxed frame instead. `@scope` keeps the styles of each chapter apart, and links carry the chapter number because ids repeat.

@@ -1,5 +1,7 @@
 import { buildIndex, findMatches, normalizeQuery, paintRanges } from "../find.js";
-import { addPinch } from "../pinch.js";
+import { paperFor } from "../paper.js";
+import { Trail } from "../trail.js";
+import { addZoomGestures, keepSpot } from "../zoom.js";
 
 const GAP = 16;
 const MAX_MATCHES = 5000;
@@ -19,6 +21,7 @@ export class FlowView {
     this.matches = [];
     this.matchIndex = -1;
     this.scroller = root;
+    this.trail = new Trail(this, hooks.onTrail);
     root.className = "scroller flow";
     root.tabIndex = 0;
     this.body = document.createElement("div");
@@ -30,14 +33,12 @@ export class FlowView {
   start() {
     this.sections = [...this.body.querySelectorAll("section.sheet")];
     this.width = Math.max(...this.sections.map((section) => section.offsetWidth), 1);
-    this.scroller.addEventListener("scroll", () => this.trackPage(), { passive: true });
-    this.scroller.addEventListener("wheel", (event) => {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      this.zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
-    }, { passive: false });
+    this.scroller.addEventListener("scroll", () => {
+      this.trackPage();
+      this.hooks.onScroll?.();
+    }, { passive: true });
     new ResizeObserver(() => { if (this.mode !== "custom") this.setZoom(this.mode); }).observe(this.scroller);
-    addPinch(this.scroller, this);
+    addZoomGestures(this.scroller, this);
     // A picture without a description is not worth a mention to a screen reader.
     for (const image of this.body.querySelectorAll("img:not([alt])")) image.alt = "";
     this.setZoom("width");
@@ -64,16 +65,29 @@ export class FlowView {
 
   zoomBy(factor) { this.setZoom(this.scale * factor); }
 
+  zoomAt(scale, x, y) {
+    const section = this.sections[this.pageAt(this.scroller.getBoundingClientRect().top + y)];
+    keepSpot(this.scroller, section, x, y, () => this.setZoom(scale));
+  }
+
   topOf(element) {
     return element.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top + this.scroller.scrollTop;
   }
 
+  /** The page at a height of the window. */
+  pageAt(line) {
+    let low = 0;
+    let high = this.sections.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (this.sections[middle].getBoundingClientRect().top <= line) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  }
+
   trackPage() {
-    const line = this.scroller.getBoundingClientRect().top + this.scroller.clientHeight / 3;
-    let page = 0;
-    this.sections.forEach((section, index) => {
-      if (section.getBoundingClientRect().top <= line) page = index;
-    });
+    const page = this.pageAt(this.scroller.getBoundingClientRect().top + this.scroller.clientHeight / 3);
     if (page === this.page) return;
     this.page = page;
     this.report();
@@ -81,10 +95,28 @@ export class FlowView {
 
   report() { this.hooks.onPage({ page: this.page, count: this.sections.length }); }
 
+  /** Where the reader is: how far the top of the view is down a page. */
+  place() {
+    const section = this.sections[this.page];
+    const { height } = section.getBoundingClientRect();
+    return { page: this.page, ratio: height ? (this.scroller.scrollTop - this.topOf(section)) / height : 0 };
+  }
+
+  setPlace({ page, ratio }) {
+    const section = this.sections[page];
+    if (!section) return;
+    this.scroller.scrollTop = this.topOf(section) + ratio * section.getBoundingClientRect().height;
+    this.page = page;
+    this.report();
+  }
+
+  back() { this.trail.back(); }
+
   /** A number is a page; { heading } and { anchor } are places in the text. */
   goTo(target) {
     const place = typeof target === "object" ? this.headings?.[target.heading] ?? this.anchor(target.anchor) : null;
     if (typeof target === "object" && !place) return;
+    this.trail.mark();
     const element = place ?? this.sections[Math.min(this.sections.length - 1, Math.max(0, target))];
     if (element) this.scroller.scrollTop = this.topOf(element) - GAP;
     if (element && !place) {
@@ -164,12 +196,15 @@ export class FlowView {
   }
 
   async print() {
-    const first = getComputedStyle(this.sections[0]);
     const rule = document.createElement("style");
-    rule.textContent = this.flowing ? "@page { margin: 15mm; }"
-      : `@page { size: ${first.width} ${first.minHeight}; margin: 0; }`;
-    document.head.append(rule);
     this.body.style.zoom = 1;
+    const { css, names } = paperFor(this.sections.map((section) => {
+      const { width, minHeight } = getComputedStyle(section);
+      return { width: Number.parseFloat(width), height: Number.parseFloat(minHeight) || section.offsetHeight };
+    }));
+    rule.textContent = this.flowing ? "@page { margin: 15mm; }" : css;
+    if (!this.flowing) this.sections.forEach((section, index) => { section.style.page = names[index]; });
+    document.head.append(rule);
     window.addEventListener("afterprint", () => {
       rule.remove();
       this.body.style.zoom = this.scale;

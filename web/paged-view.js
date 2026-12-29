@@ -8,15 +8,20 @@
 //   textLayer?(i) -> { element, spans, dispose() }
 //   pageText(i) -> [{ str, box?, breakAfter? }]
 //   loadSize?(i) -> size, when sizes are not known up front
+//   topOf?(i, spot) -> how far down the page a link points, in the same pixels
+//   rotate?() turns every page to the right
 
-import { addPinch } from "./pinch.js";
+import { addZoomGestures, keepSpot } from "./zoom.js";
 import { buildIndex, findMatches, normalizeQuery, paintRanges } from "./find.js";
+import { paperFor } from "./paper.js";
+import { Trail } from "./trail.js";
 
 const GAP = 16;
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 5;
 const THUMB_WIDTH = 120;
 const MAX_MATCHES = 5000;
+const NAMED_PAGES = CSS.supports("page", "sheet-0");
 const pause = () => new Promise((resolve) => setTimeout(resolve));
 
 export class PagedView {
@@ -33,6 +38,9 @@ export class PagedView {
     this.mounted = new Map();
     this.thumbs = new Map();
     this.indexes = new Map();
+    // Pages at or close to the visible part.
+    this.near = new Set();
+    this.trail = new Trail(this, hooks.onTrail);
 
     root.classList.add("paged");
     this.side = document.createElement("div");
@@ -42,7 +50,7 @@ export class PagedView {
     this.scroller.className = "scroller";
     this.scroller.tabIndex = 0;
     this.scroller.setAttribute("role", "region");
-    addPinch(this.scroller, this);
+    addZoomGestures(this.scroller, this);
     root.replaceChildren(this.side, this.scroller);
 
     this.pages = Array.from({ length: doc.pageCount }, (_, index) => {
@@ -56,17 +64,20 @@ export class PagedView {
     this.observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const index = Number(entry.target.dataset.page);
-        if (entry.isIntersecting) this.mount(index);
-        else if (index !== this.pinned) this.unmount(index);
+        if (entry.isIntersecting) {
+          this.near.add(index);
+          this.mount(index);
+        } else {
+          this.near.delete(index);
+          if (index !== this.pinned) this.unmount(index);
+        }
       }
     }, { root: this.scroller, rootMargin: "100% 0px" });
 
-    this.scroller.addEventListener("scroll", () => this.trackPage(), { passive: true });
-    this.scroller.addEventListener("wheel", (event) => {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      this.zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
-    }, { passive: false });
+    this.scroller.addEventListener("scroll", () => {
+      this.trackPage();
+      this.hooks.onScroll?.();
+    }, { passive: true });
     this.resizer = new ResizeObserver(() => { if (this.mode !== "custom") this.applyFit(); });
 
     this.applyFit();
@@ -102,6 +113,26 @@ export class PagedView {
   }
 
   zoomBy(factor) { this.setZoom(this.scale * factor); }
+
+  zoomAt(scale, x, y) {
+    keepSpot(this.scroller, this.pages[this.pageAt(this.scroller.scrollTop + y)], x, y, () => this.setZoom(scale));
+  }
+
+  /** Turns the pages to the right. Text and matches stay as they are. */
+  rotate() {
+    if (!this.doc.rotate) return;
+    const { page } = this;
+    this.doc.rotate();
+    this.observer.disconnect();
+    [...this.mounted.keys()].forEach((index) => this.unmount(index));
+    const visible = !this.side.hidden;
+    this.dropThumbs();
+    this.pages.forEach((_, index) => this.layout(index));
+    if (this.mode !== "custom") this.applyFit();
+    this.moveTo(page);
+    this.pages.forEach((element) => this.observer.observe(element));
+    this.setSide(visible);
+  }
 
   setScale(value) {
     const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
@@ -139,8 +170,8 @@ export class PagedView {
 
   // Navigation
 
-  trackPage() {
-    const line = this.scroller.scrollTop + this.scroller.clientHeight / 3;
+  /** The page at a height of the whole document. */
+  pageAt(line) {
     let low = 0;
     let high = this.pages.length - 1;
     while (low < high) {
@@ -148,11 +179,28 @@ export class PagedView {
       if (this.pages[middle].offsetTop <= line) low = middle;
       else high = middle - 1;
     }
-    if (low !== this.page) {
-      this.page = low;
+    return low;
+  }
+
+  trackPage() {
+    const page = this.pageAt(this.scroller.scrollTop + this.scroller.clientHeight / 3);
+    if (page !== this.page) {
+      this.page = page;
       this.report();
     }
   }
+
+  /** Where the reader is: how far the top of the view is down a page. */
+  place() { return { page: this.page, ratio: this.anchor()?.ratio ?? 0 }; }
+
+  setPlace({ page, ratio }) {
+    if (!this.pages[page]) return;
+    this.page = page;
+    this.restore({ page: this.pages[page], ratio });
+    this.report();
+  }
+
+  back() { this.trail.back(); }
 
   report() {
     this.hooks.onPage?.({ page: this.page, count: this.pages.length });
@@ -163,7 +211,23 @@ export class PagedView {
     if (thumb && !this.side.hidden) thumb.scrollIntoView({ block: "nearest" });
   }
 
-  goTo(index) {
+  /** Follows a link or a choice of the reader: a page number, or { page, spot } from the document. */
+  goTo(target) {
+    const { page, spot } = typeof target === "object" ? target : { page: target };
+    if (!Number.isInteger(page)) return;
+    this.trail.mark();
+    this.moveTo(page);
+    if (spot && this.doc.topOf) this.moveToSpot(this.page, spot);
+  }
+
+  async moveToSpot(index, spot) {
+    const top = await this.doc.topOf(index, spot).catch(() => null);
+    if (top === null || this.page !== index) return;
+    this.layout(index);
+    this.scroller.scrollTop = this.pages[index].offsetTop + Math.max(0, top * this.scale - GAP);
+  }
+
+  moveTo(index) {
     const page = this.pages[Math.min(this.pages.length - 1, Math.max(0, index))];
     if (page) this.scroller.scrollTop = page.offsetTop - GAP;
     // A short last page may never reach the tracking line.
@@ -245,6 +309,14 @@ export class PagedView {
   }
 
   // Thumbnails
+
+  dropThumbs() {
+    this.thumbObserver?.disconnect();
+    this.thumbObserver = null;
+    this.thumbs.forEach((drawing) => drawing.dispose());
+    this.thumbs.clear();
+    this.side.replaceChildren();
+  }
 
   setSide(visible) {
     this.side.hidden = !visible;
@@ -344,8 +416,11 @@ export class PagedView {
 
   async showMatch() {
     const match = this.matches[this.matchIndex];
+    // The page of the match is drawn even when it is not visible yet.
+    const { pinned } = this;
     this.pinned = match.page;
-    if (match.page !== this.page) this.goTo(match.page);
+    if (pinned !== match.page && this.mounted.has(pinned) && !this.near.has(pinned)) this.unmount(pinned);
+    if (match.page !== this.page) this.moveTo(match.page);
     await this.mount(match.page);
     if (this.matches[this.matchIndex] !== match) return;
     const target = this.paintMatches();
@@ -394,9 +469,8 @@ export class PagedView {
   async print(progress) {
     const sheet = document.createElement("div");
     sheet.className = "print-root";
-    const first = this.doc.sizeOf(0);
     const rule = document.createElement("style");
-    rule.textContent = `@page { size: ${first.width}px ${first.height}px; margin: 0; }`;
+    const sizes = [];
     const drawings = [];
     const cleanup = () => {
       drawings.forEach((drawing) => drawing.dispose());
@@ -408,10 +482,20 @@ export class PagedView {
         progress?.(index + 1, this.pages.length);
         if (this.doc.loadSize) await this.doc.loadSize(index);
         const { width, height } = this.doc.sizeOf(index);
-        const fit = Math.min(first.width / width, first.height / height);
-        const drawing = this.doc.renderPage(index, this.doc.fit === "raster" ? 2 : 1, true);
+        sizes.push({ width, height });
+        const raster = this.doc.fit === "raster";
+        let drawing = this.doc.renderPage(index, raster ? 2 : 1, true);
         drawings.push(drawing);
         await drawing.ready;
+        if (raster) {
+          const picture = await compress(drawing.element);
+          drawing.dispose();
+          drawing = picture;
+          drawings[index] = drawing;
+        }
+        if (this.destroyed) throw new Error("The document was closed");
+        const first = sizes[0];
+        const fit = NAMED_PAGES ? 1 : Math.min(first.width / width, first.height / height);
         const page = document.createElement("div");
         page.className = "print-page";
         page.style.cssText = `width:${width * fit}px;height:${height * fit}px;--scale:${fit}`;
@@ -423,6 +507,9 @@ export class PagedView {
       cleanup();
       throw error;
     }
+    const { css, names } = paperFor(sizes);
+    rule.textContent = css;
+    [...sheet.children].forEach((page, index) => { page.style.page = names[index]; });
     document.head.append(rule);
     document.body.append(sheet);
     window.addEventListener("afterprint", cleanup, { once: true });
@@ -432,18 +519,38 @@ export class PagedView {
   focus() { this.scroller.focus({ preventScroll: true }); }
 
   destroy() {
+    this.destroyed = true;
     this.findToken += 1;
     clearTimeout(this.redrawTimer);
     this.observer.disconnect();
-    this.thumbObserver?.disconnect();
+    this.dropThumbs();
     this.resizer.disconnect();
     [...this.mounted.keys()].forEach((index) => this.unmount(index));
-    this.thumbs.forEach((drawing) => drawing.dispose());
     if (!this.doc.boxOf) paintRanges([], null);
     this.root.replaceChildren();
     this.root.classList.remove("paged");
     this.doc.destroy?.();
   }
+}
+
+/**
+ * Replaces a drawn page by a picture file. A bitmap takes about 14 MB, so a
+ * long document would not fit in memory. Scans are far smaller as JPEG.
+ */
+async function compress(canvas) {
+  const save = (type, quality) => new Promise((resolve) => { canvas.toBlob(resolve, type, quality); });
+  let file = await save("image/png");
+  if (!file || file.size > 1.5 * 1024 * 1024) file = await save("image/jpeg", 0.92) ?? file;
+  if (!file) throw new Error("The page could not be saved for printing");
+  const element = new Image();
+  element.alt = "";
+  const url = URL.createObjectURL(file);
+  await new Promise((resolve, reject) => {
+    element.onload = resolve;
+    element.onerror = () => reject(new Error("The page could not be read for printing"));
+    element.src = url;
+  });
+  return { element, dispose: () => URL.revokeObjectURL(url) };
 }
 
 function rangeIn(spans, { from, to }) {

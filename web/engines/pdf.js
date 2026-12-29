@@ -1,4 +1,6 @@
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
+import { dateOf } from "../about.js";
+import { linkOver } from "./link.js";
 
 const at = (path) => new URL(`../vendor/pdfjs/${path}`, import.meta.url).href;
 pdfjs.GlobalWorkerOptions.workerSrc = at("pdf.worker.min.mjs");
@@ -47,20 +49,35 @@ class PdfDocument {
     this.onLink = onLink;
     this.pageCount = pdf.numPages;
     this.sizes = [];
+    this.turn = 0;
     this.guess = this.measure(firstPage);
     this.texts = new Map();
   }
 
+  /** The size before the reader turns the page. */
   measure(page) {
     const { width, height } = page.getViewport({ scale: PX_PER_POINT });
     return { width, height };
   }
 
-  sizeOf(index) { return this.sizes[index] ?? this.guess; }
+  sizeOf(index) {
+    const { width, height } = this.sizes[index] ?? this.guess;
+    return this.turn % 180 ? { width: height, height: width } : { width, height };
+  }
+
+  rotate() { this.turn = (this.turn + 90) % 360; }
+
+  viewport(page, scale) { return page.getViewport({ scale, rotation: (page.rotate + this.turn) % 360 }); }
 
   async loadSize(index) {
     this.sizes[index] ??= this.measure(await this.pdf.getPage(index + 1));
-    return this.sizes[index];
+    return this.sizeOf(index);
+  }
+
+  async topOf(index, { left, top }) {
+    await this.loadSize(index);
+    const [, y] = this.viewport(await this.pdf.getPage(index + 1), PX_PER_POINT).convertToViewportPoint(left, top);
+    return y;
   }
 
   renderPage(index, scale, forPrint = false) {
@@ -70,10 +87,10 @@ class PdfDocument {
     const ready = (async () => {
       const page = await this.pdf.getPage(index + 1);
       if (disposed) return;
-      const base = page.getViewport({ scale: PX_PER_POINT });
+      const base = this.viewport(page, PX_PER_POINT);
       const wanted = scale * (forPrint ? 1 : window.devicePixelRatio || 1);
       const limit = Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height));
-      const viewport = page.getViewport({ scale: PX_PER_POINT * Math.min(wanted, limit) });
+      const viewport = this.viewport(page, PX_PER_POINT * Math.min(wanted, limit));
       canvas.width = Math.max(1, Math.round(viewport.width));
       canvas.height = Math.max(1, Math.round(viewport.height));
       render = page.render({ canvas, viewport, intent: forPrint ? "print" : "display" });
@@ -115,7 +132,7 @@ class PdfDocument {
     const layer = new pdfjs.TextLayer({
       textContentSource: await this.content(index),
       container: text,
-      viewport: page.getViewport({ scale: 1 }),
+      viewport: this.viewport(page, 1),
     });
     await layer.render();
     await this.addLinks(page, element);
@@ -123,37 +140,32 @@ class PdfDocument {
   }
 
   async addLinks(page, element) {
-    const viewport = page.getViewport({ scale: 1 });
+    const viewport = this.viewport(page, 1);
     for (const note of await page.getAnnotations()) {
       if (note.subtype !== "Link" || !(note.url || note.dest)) continue;
       const [x1, y1] = viewport.convertToViewportPoint(note.rect[0], note.rect[1]);
       const [x2, y2] = viewport.convertToViewportPoint(note.rect[2], note.rect[3]);
-      const link = document.createElement("a");
-      link.className = "page-link";
-      link.href = "#";
-      link.title = note.url ?? "";
+      const link = linkOver(note.url ?? "", async () => {
+        const target = note.url ? { url: note.url } : await this.targetOf(note.dest);
+        if (target) this.onLink(target);
+      });
       link.style.left = `${(Math.min(x1, x2) / viewport.width) * 100}%`;
       link.style.top = `${(Math.min(y1, y2) / viewport.height) * 100}%`;
       link.style.width = `${(Math.abs(x2 - x1) / viewport.width) * 100}%`;
       link.style.height = `${(Math.abs(y2 - y1) / viewport.height) * 100}%`;
-      link.addEventListener("click", async (event) => {
-        event.preventDefault();
-        if (note.url) this.onLink({ url: note.url });
-        else {
-          const target = await this.pageOf(note.dest);
-          if (target !== null) this.onLink({ page: target });
-        }
-      });
       element.append(link);
     }
   }
 
-  async pageOf(dest) {
+  /** { page, spot } of a destination, or null. The spot is in the units of the file. */
+  async targetOf(dest) {
     try {
       const target = typeof dest === "string" ? await this.pdf.getDestination(dest) : dest;
-      const ref = target?.[0];
-      if (Number.isInteger(ref)) return ref;
-      return ref ? await this.pdf.getPageIndex(ref) : null;
+      const [ref, kind, ...values] = target ?? [];
+      const page = Number.isInteger(ref) ? ref : ref ? await this.pdf.getPageIndex(ref) : null;
+      if (page === null) return null;
+      const [left, top] = { XYZ: values, FitH: [0, values[0]], FitBH: [0, values[0]], FitR: [values[0], values[3]] }[kind?.name] ?? [];
+      return { page, spot: Number.isFinite(top) ? { left: left ?? 0, top } : undefined };
     } catch {
       return null;
     }
@@ -164,12 +176,17 @@ class PdfDocument {
     const walk = async (items, level) => {
       for (const item of items ?? []) {
         if (entries.length >= 2000) return;
-        entries.push({ title: item.title, level, page: await this.pageOf(item.dest) });
+        entries.push({ title: item.title, level, page: await this.targetOf(item.dest) });
         await walk(item.items, level + 1);
       }
     };
     await walk(await this.pdf.getOutline(), 0);
     return entries.filter((entry) => entry.page !== null);
+  }
+
+  async about() {
+    const { info } = await this.pdf.getMetadata();
+    return { title: info?.Title, author: info?.Author, modified: dateOf(info?.ModDate ?? info?.CreationDate) };
   }
 
   destroy() { this.task.destroy(); }

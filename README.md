@@ -28,13 +28,15 @@ When the exact layout matters, such as for a formal submission, check the docume
 - Page navigation, fit to width or page, zoom from 10% to 500%
 - Search across the document, ignoring case and spacing
 - Text selection and copying
+- Links and contents lead to the exact place, `Alt+Left` leads back, and a document opens where you stopped reading
+- PDF pages can be turned
 - Page previews (PDF, Hangul, presentations) and a table of contents when the document has one
 - Printing, and full-screen presentation for PowerPoint and ODP
 - English and Korean, and a dark screen that follows the system
 - Web version: works offline after the first visit (HWP after the first HWP file) and can be installed from the browser menu
 - Windows app: "Open with" registration and recent documents
 
-Shortcuts: `Ctrl+O` open, `Ctrl+F` find, `F3` and `Shift+F3` next and previous match, `Ctrl+P` print, `Ctrl` with `+`, `-` or `0` for zoom.
+Shortcuts: `Ctrl+O` open, `Ctrl+F` find, `F3` and `Shift+F3` next and previous match, `Ctrl+P` print, `Ctrl` with `+`, `-` or `0` for zoom, `Alt+Left` back after a link. In the Windows app, `F5` starts a presentation.
 
 ## Windows app
 
@@ -57,6 +59,7 @@ The installer appears in `src-tauri/target/release/bundle/nsis/`. Releases are d
 - HWP files are read in a separate worker and shown as images, where scripts and network access are off.
 - Other files are turned into web pages, which are shown in a sandboxed frame with no access to the app, its storage or the network. Pictures and videos linked from outside the file are not loaded.
 - Only web and email links work, and the address is shown before anything opens.
+- To continue where you stopped, the app keeps page numbers for the last 50 documents on your device, under a fingerprint and without names or text. **Clear list** in the Windows app removes them too.
 - In the Windows app, the page can read only files you chose and recent documents.
 
 Please report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in a public issue.

@@ -24,7 +24,7 @@ export class SlideView extends PagedView {
       this.pages.forEach((element) => element.classList.remove("shown"));
       this.setZoom(mode === "custom" ? scale : mode);
       this.setSide(side);
-      this.goTo(page);
+      this.moveTo(page);
     }
   }
 
