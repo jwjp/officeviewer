@@ -393,17 +393,17 @@ test.describe("drawings", () => {
     for (const index of [0, 1]) await expect.poll(() => pictures.nth(index).evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
     if (!readable()) return;
     const drawings = await drawingsOf(page);
-    for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<"]) expect(drawings).toContain(text);
+    for (const text of ["계절별 &#60;판매&#62;", "여름", "올해", ">Drawn<", ">오름세<", ">y = 4x<", 'stroke="#ab12cd"']) expect(drawings).toContain(text);
   });
 
   test("ODT: charts are drawn from their numbers", async ({ page }) => {
     await open(page, "chart.odt", await makeOdt({ chart: true }));
     const pictures = frameOf(page).locator("img");
-    await expect(pictures).toHaveCount(1);
-    await expect.poll(() => pictures.evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
+    await expect(pictures).toHaveCount(2);
+    await expect.poll(() => pictures.last().evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
     if (!readable()) return;
     const drawings = await drawingsOf(page);
-    for (const text of ["Fruit", "사과", "배", 'fill="#12ab34"']) expect(drawings).toContain(text);
+    for (const text of ["Fruit", "사과", "배", 'fill="#12ab34"', "y = x²", "R² = 1.0000", ">Square<", 'stroke="#ab12cd"', 'stroke="#0fedcb"']) expect(drawings).toContain(text);
   });
 });
 

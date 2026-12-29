@@ -7,6 +7,7 @@
 - PDF pages can be turned.
 - Web and email links in Hangul documents work.
 - Document info shows the title, author and date.
+- Charts in DOCX, ODT and ODP documents show trend lines, their equations and error bars.
 - EPUB: fonts that are mixed with the id of the book are used, and pictures and fonts of imported stylesheets are no longer lost.
 - Printing long PDF documents takes far less memory, and portrait and landscape pages each get paper that fits.
 - Zooming with two fingers, a trackpad or `Ctrl` and the wheel keeps the place under the pointer, also far into a document.
