@@ -499,6 +499,11 @@ test.describe("drawings", () => {
   });
 });
 
+test("ODT: the first page can have a footer of its own", async ({ page }) => {
+  await open(page, "cover.odt", await makeOdt({ cover: true }));
+  await expect(frameOf(page).locator("footer")).toHaveText(["Cover", "Page 2 of 2"]);
+});
+
 test("ODT: numbers, tables, notes, footers and page breaks", async ({ page }) => {
   await open(page, "sample.odt", await makeOdt());
   await expect(page.locator("#pageCount")).toHaveText("/ 2");

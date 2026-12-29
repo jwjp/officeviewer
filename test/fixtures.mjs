@@ -167,7 +167,7 @@ export async function makeHwp(text, { format = "hwp", password, link } = {}) {
 }
 
 /** `text` paragraphs, then a numbered heading, list, table, note, tab and page break. */
-export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
+export function makeOdt({ text = 0, encrypted = false, chart = false, cover = false } = {}) {
   const names = { office: "office", style: "style", text: "text", table: "table", draw: "drawing", fo: "xsl-fo-compatible", svg: "svg-compatible" };
   const ns = `${Object.entries(names).map(([key, name]) => `xmlns:${key}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:xlink="http://www.w3.org/1999/xlink"`;
   const level = (name, attributes) => `<text:${name} text:level="1" ${attributes}><style:list-level-properties text:min-label-width="0.5cm"/></text:${name}>`;
@@ -177,7 +177,7 @@ export function makeOdt({ text = 0, encrypted = false, chart = false } = {}) {
     "styles.xml": `<office:document-styles ${ns}><office:styles>` +
       `<text:outline-style style:name="Outline">${level("outline-level-style", 'style:num-format="1" style:num-suffix="."')}</text:outline-style>` +
       '</office:styles><office:automatic-styles><style:page-layout style:name="L"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin="2cm"/></style:page-layout></office:automatic-styles>' +
-      '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L"><style:footer><text:p>Page <text:page-number/> of <text:page-count/></text:p></style:footer></style:master-page></office:master-styles></office:document-styles>',
+      '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="L"><style:footer><text:p>Page <text:page-number/> of <text:page-count/></text:p></style:footer>' + (cover ? "<style:footer-first><text:p>Cover</text:p></style:footer-first>" : "") + "</style:master-page></office:master-styles></office:document-styles>",
     "content.xml": `<office:document-content ${ns}><office:automatic-styles>` +
       '<style:style style:name="Break" style:family="paragraph"><style:paragraph-properties fo:break-before="page"><style:tab-stops><style:tab-stop style:position="10cm" style:type="right"/></style:tab-stops></style:paragraph-properties></style:style>' +
       '<style:style style:name="Bold" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>' +
