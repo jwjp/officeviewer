@@ -1,7 +1,9 @@
-// Turns Windows metafiles (WMF and EMF) into SVG. EMF+ files usually carry the
-// same drawing as plain EMF, which is what is read here.
+// Turns Windows metafiles (WMF and EMF) into SVG; svm.js does those of
+// LibreOffice. EMF+ files usually carry the same drawing as plain EMF, which is
+// what is read here.
 import { CHARSETS, decoderFor } from "./codepages.js";
 import { STOCK, Surface, multiply, rgb } from "./gdi.js";
+import { isSvm, svmToSvg } from "./svm.js";
 
 const MAX_RECORDS = 1_000_000;
 
@@ -635,7 +637,7 @@ class Wmf extends Reader {
   }
 }
 
-export const isMetafile = (bytes) => bytes.length > 44 && (String.fromCharCode(...bytes.subarray(40, 44)) === " EMF" ||
+export const isMetafile = (bytes) => bytes.length > 44 && (isSvm(bytes) || String.fromCharCode(...bytes.subarray(40, 44)) === " EMF" ||
   (bytes[0] === 0xd7 && bytes[1] === 0xcd && bytes[2] === 0xc6 && bytes[3] === 0x9a) || ((bytes[0] === 1 || bytes[0] === 2) && bytes[1] === 0 && bytes[2] === 9 && bytes[3] === 0));
 
 /** An address for a picture browsers cannot show themselves, or null. */
@@ -647,6 +649,7 @@ export function metafileUrl(bytes) {
 /** The drawing as SVG text, or null when it holds nothing that can be drawn. */
 export function metafileToSvg(bytes) {
   try {
+    if (isSvm(bytes)) return svmToSvg(bytes, (file) => `data:image/bmp;base64,${base64(file)}`);
     const isEmf = bytes.length > 88 && String.fromCharCode(...bytes.subarray(40, 44)) === " EMF";
     return isEmf ? new Emf(bytes).draw() : new Wmf(bytes).draw();
   } catch { /* Damaged, or far larger than a picture should be. */

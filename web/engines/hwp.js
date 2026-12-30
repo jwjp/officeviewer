@@ -152,6 +152,10 @@ class HwpDocument {
     }));
   }
 
+  async notes() {
+    return (await this.worker.call("notes")).map(({ text, author, date, page }) => ({ text, author, date, page }));
+  }
+
   async about() {
     const { title, author, lastSavedAt, createdAt } = await this.worker.call("about");
     return { title, author, modified: dateOf(lastSavedAt ?? createdAt) };

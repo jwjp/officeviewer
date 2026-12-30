@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.10 - 2026-12-30
+
+- **Notes** lists comments (DOCX, PPTX, ODT, ODP, RTF, HWP, PDF) and speaker notes (PPTX, ODP), and leads to their place.
+- TIFF pictures are shown, and so are the drawings that LibreOffice keeps in its own form.
+- PPTX: bent words follow their curves, words in table cells can stand upright, and shapes are filled with tiled and see-through pictures.
+- PPTX: slides on dark layouts have their own colours, tables have the fill of their style, pictures in SmartArt are shown, and lying bars are in the right order.
+- ODT: colours, pictures and borders of pages, coloured sections, form fields, words on lines, upright words in cells, and shapes placed on the page.
+- ODT: hidden sections stay hidden, and headings without a style stand out.
+- ODT, ODP: Fontwork filled with pictures, and pictures with a mask.
+- RTF: watermarks and most shapes are drawn, and shapes placed at the left, middle or right are there.
+- Web version: Hangul documents can be sent to the Hanpen editor.
+
 ## 0.1.9 - 2026-12-29
 
 - DOCX, ODT and ODP: WordArt and Fontwork follow their curves instead of staying straight.

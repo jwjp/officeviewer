@@ -10,7 +10,7 @@ const CHARACTERS = { emdash: "—", endash: "–", emspace: "\u2003", enspace: "
 const SYMBOLS = { "~": "\u00a0", _: "\u2011", "-": "\u00ad" };
 
 // Destinations whose text is not part of the document.
-const SKIPPED = new Set(("info pntxta pntxtb nonshppict shprslt objdata objclass objname annotation atnid atnauthor atntime atndate atnref atnicn atrfstart atrfend atnparent " +
+const SKIPPED = new Set(("info pntxta pntxtb nonshppict shprslt objdata objclass objname atnid atntime atnref atnicn atrfstart atrfend atnparent " +
   "themedata colorschememapping latentstyles datastore generator xmlnstbl rsidtbl pgdsctbl wgrffmtfilter userprops filetbl revtbl listpicture " +
   "ftnsep ftnsepc ftncn aftnsep aftnsepc aftncn template passwordhash docvar formfield datafield picprop blipuid bkmkend xe tc tcl rxe txe private do " +
   "panose falt fontemb fontfile mmathPr mctrlPr mmathPict " +
@@ -363,6 +363,15 @@ class RtfReader {
       bkmkstart: () => {
         const { story } = state;
         this.collect((name) => story.runs.push({ anchor: name.trim(), char: {} }));
+      },
+      atnauthor: () => { this.collect((name) => { this.comment = { author: name.trim() }; }); },
+      atndate: () => { this.collect((date) => { this.comment = { ...this.comment, date: Number(date) }; }); },
+      annotation: () => {
+        const { story } = state;
+        this.story((blocks) => {
+          story.runs.push({ comment: { ...this.comment, blocks }, char: {} });
+          this.comment = null;
+        });
       },
       footnote: () => {
         const { story, char, link } = state;

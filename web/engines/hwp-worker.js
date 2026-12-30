@@ -62,6 +62,7 @@ const operations = {
     }
     return pieces;
   },
+  notes: () => JSON.parse(doc.getMemoList()),
   about: () => JSON.parse(doc.getDocumentSummary()),
 };
 

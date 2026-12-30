@@ -6,6 +6,9 @@ const at = (path) => new URL(`../vendor/pdfjs/${path}`, import.meta.url).href;
 pdfjs.GlobalWorkerOptions.workerSrc = at("pdf.worker.min.mjs");
 
 const PX_PER_POINT = 96 / 72;
+// Kinds of notes that are drawn on the page or hold no words of a reader.
+const SILENT = new Set(["Link", "Widget", "Popup", "FreeText"]);
+const MAX_NOTE_PAGES = 2000;
 const MAX_CANVAS_PIXELS = 16_000_000;
 
 /** `askPassword(wasWrong)` resolves to a password, or null to cancel. */
@@ -182,6 +185,19 @@ class PdfDocument {
     };
     await walk(await this.pdf.getOutline(), 0);
     return entries.filter((entry) => entry.page !== null);
+  }
+
+  /** What others wrote on the pages. Text that is on the page itself is not listed. */
+  async notes() {
+    const notes = [];
+    for (let page = 0; page < Math.min(this.pageCount, MAX_NOTE_PAGES) && !this.task.destroyed; page += 1) {
+      for (const note of await (await this.pdf.getPage(page + 1)).getAnnotations()) {
+        const text = note.contentsObj?.str?.trim();
+        if (!text || SILENT.has(note.subtype)) continue;
+        notes.push({ text, author: note.titleObj?.str ?? "", date: note.modificationDate ?? "", page: { page, spot: { left: note.rect[0], top: note.rect[3] } } });
+      }
+    }
+    return notes;
   }
 
   async about() {

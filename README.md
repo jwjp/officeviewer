@@ -31,6 +31,7 @@ When the exact layout matters, such as for a formal submission, check the docume
 - Links and contents lead to the exact place, `Alt+Left` leads back, and a document opens where you stopped reading
 - PDF pages can be turned
 - Page previews (PDF, Hangul, presentations) and a table of contents when the document has one
+- Comments and speaker notes in a list that leads to their place
 - Printing, and full-screen presentation for PowerPoint and ODP
 - English and Korean, and a dark screen that follows the system
 - Web version: works offline after the first visit (HWP after the first HWP file) and can be installed from the browser menu

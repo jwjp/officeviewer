@@ -26,8 +26,8 @@ const contentTypes = (overrides) =>
   overrides.map(([part, type]) => `<Override PartName="${part}" ContentType="application/vnd.openxmlformats-officedocument.${type}+xml"/>`).join("") +
   "</Types>";
 
-/** `about` adds a title and a date; `jump` a link on page 1 to a line on the last page; `wide` makes page 2 landscape. */
-export function makePdf(texts, { about = false, jump = false, wide = false } = {}) {
+/** `about` adds a title and a date; `jump` a link on page 1 to a line on the last page; `wide` makes page 2 landscape; `note` is a comment on the last page. */
+export function makePdf(texts, { about = false, jump = false, wide = false, note = "" } = {}) {
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
   const kids = [];
   texts.forEach((text, index) => {
@@ -38,7 +38,7 @@ export function makePdf(texts, { about = false, jump = false, wide = false } = {
     const last = 5 + 2 * (texts.length - 1);
     const inside = jump && !index ? `<< /Type /Annot /Subtype /Link /Rect [72 500 272 540] /Border [0 0 0] /Dest [${last} 0 R /XYZ 0 700 null] >>` : "";
     const box = wide && index === 1 ? "0 0 792 612" : "0 0 612 792";
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [${box}] /Contents ${stream} 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [${link}${inside}] >>`);
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [${box}] /Contents ${stream} 0 R /Resources << /Font << /F1 3 0 R >> >> /Annots [${link}${inside}${note && index === texts.length - 1 ? `<< /Type /Annot /Subtype /Text /Rect [72 300 92 320] /Contents (${note}) /T (Ann Bee) /M (D:20260102030405Z) >>` : ""}] >>`);
     kids.push(`${objects.length} 0 R`);
   });
   objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
@@ -155,7 +155,7 @@ export function makePptx(texts, { drawing = false, chart = false } = {}) {
 }
 
 let engine = null;
-export async function makeHwp(text, { format = "hwp", password, link } = {}) {
+export async function makeHwp(text, { format = "hwp", password, link, memo } = {}) {
   engine ??= (async () => {
     globalThis.measureTextWidth ??= (font, value) => value.length * 10;
     const rhwp = await import("@rhwp/core");
@@ -168,6 +168,7 @@ export async function makeHwp(text, { format = "hwp", password, link } = {}) {
   try {
     doc.insertText(0, 0, 0, text);
     if (link) doc.insertHyperlinkEx(JSON.stringify({ target: { section: 0, para: 0, cellPath: [] }, ...link }));
+    if (memo) doc.insertMemo(0, 0, 0, 2, JSON.stringify({ author: "Ann Bee", text: memo }));
     const bytes = password ? doc.exportHwpWithPassword(password) : format === "hwpx" ? doc.exportHwpx() : doc.exportHwp();
     return Buffer.from(bytes);
   } finally {
@@ -662,4 +663,104 @@ export function makeColumnRtf() {
     "\\sectd\\pard\\f0\\fs20 Above\\par\\sect",
     "\\sectd\\sbknone\\cols2\\linebetcol\\colno1\\colw2500\\colsr500\\colno2\\colw6026\\pard Left\\par\\column Right\\par\\sect",
     "\\sectd\\sbknone\\pard Below\\par}"].join("\n"), "latin1");
+}
+
+/** Changes parts of a package. `edits` maps names to new content or to a function of the old one. */
+async function edited(bytes, edits) {
+  const archive = await JSZip.loadAsync(bytes);
+  for (const [name, edit] of Object.entries(edits)) archive.file(name, typeof edit === "function" ? edit(await archive.file(name).async("string")) : edit);
+  return archive.generateAsync({ type: "nodebuffer" });
+}
+
+/** The same comment, and what the speaker wrote, in the way of each format. */
+export const makeNoted = {
+  async docx() {
+    const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    return edited(await makeDocx(), {
+      "word/comments.xml": `${XML}<w:comments xmlns:w="${w}"><w:comment w:id="4" w:author="Ann Bee" w:date="2026-01-02T03:04:05Z"><w:p><w:r><w:t>A comment</w:t></w:r></w:p><w:p><w:r><w:t>in two lines</w:t></w:r></w:p></w:comment></w:comments>`,
+      "word/document.xml": (text) => text.replace("</w:p><w:sectPr>", '<w:r><w:commentReference w:id="4"/></w:r></w:p><w:sectPr>'),
+    });
+  },
+  async pptx() {
+    const names = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+    return edited(await makePptx(["One", "Two"]), {
+      "ppt/slides/_rels/slide2.xml.rels": (text) => text.replace("</Relationships>", `<Relationship Id="rId8" Type="${REL}/notesSlide" Target="../notesSlides/notesSlide1.xml"/><Relationship Id="rId9" Type="${REL}/comments" Target="../comments/comment1.xml"/></Relationships>`),
+      "ppt/notesSlides/notesSlide1.xml": `${XML}<p:notes ${names}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>2</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Say hello</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`,
+      "ppt/comments/comment1.xml": `${XML}<p:cmLst ${names}><p:cm authorId="3" dt="2026-01-02T03:04:05"><p:text>A comment</p:text></p:cm></p:cmLst>`,
+      "ppt/commentAuthors.xml": `${XML}<p:cmAuthorLst ${names}><p:cmAuthor id="3" name="Ann Bee"/></p:cmAuthorLst>`,
+    });
+  },
+  odt: async () => edited(await makeOdt(), {
+    "content.xml": (text) => text.replace("왼쪽<", '왼쪽<office:annotation><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">Ann Bee</dc:creator><text:p>A comment</text:p></office:annotation><'),
+  }),
+  odp: async () => edited(await makeOdp(), {
+    "content.xml": (text) => text.replace(/<\/draw:page>(?=<draw:page draw:name="End")/, '<office:annotation><text:p>A comment</text:p></office:annotation><presentation:notes><draw:frame presentation:class="notes"><draw:text-box><text:p>Say<text:s/>hello</text:p></draw:text-box></draw:frame></presentation:notes></draw:page>'),
+  }),
+  rtf: async () => Buffer.from("{\\rtf1\\ansi First\\par\\page Second{\\*\\atnid AB}{\\*\\atnauthor Ann Bee}\\chatn{\\*\\annotation{\\*\\atnref 1}A comment}\\par}", "latin1"),
+  hwp: () => makeHwp("메모가 있는 문장", { memo: "A comment" }),
+  pdf: async () => makePdf(["One", "Two"], { note: "A comment" }),
+};
+
+/** A picture of two by two dots: red, green, blue and white. */
+export function makeTiff() {
+  const tags = [[256, 3, 1, 2], [257, 3, 1, 2], [258, 3, 1, 8], [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, 122], [277, 3, 1, 3], [278, 3, 1, 2], [279, 4, 1, 12]];
+  const file = Buffer.alloc(134);
+  file.write("II*\0", "latin1");
+  file.writeUInt32LE(8, 4);
+  file.writeUInt16LE(tags.length, 8);
+  tags.forEach(([tag, type, count, value], index) => {
+    const at = 10 + index * 12;
+    file.writeUInt16LE(tag, at);
+    file.writeUInt16LE(type, at + 2);
+    file.writeUInt32LE(count, at + 4);
+    file.writeUInt32LE(value, at + 8);
+  });
+  file.set([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255], 122);
+  return file;
+}
+
+/** A drawing of LibreOffice, 100 by 50 mm: a red rectangle and a word. */
+export function makeSvm() {
+  const int = (...values) => Buffer.from(Int32Array.from(values).buffer);
+  const short = (...values) => Buffer.from(Int16Array.from(values).buffer);
+  const part = (version, ...values) => {
+    const body = Buffer.concat(values);
+    return Buffer.concat([short(version), int(body.length), body]);
+  };
+  const map = part(1, short(0), int(0, 0, 1, 1, 1, 1), Buffer.from([1]));
+  const word = Buffer.from("Drawn", "utf16le");
+  const actions = [
+    [132, part(1, int(0), Buffer.from([0]))], [133, part(1, int(0xff0000), Buffer.from([1]))], [103, part(1, int(1000, 1000, 5000, 3000))],
+    [138, part(1, part(1, short(5), Buffer.from("Arial"), short(0), int(0, 500), short(-1, 0, 0, 5, 0, 0, 0, 0, 0, 0)))],
+    [112, part(1, int(6000, 2000), int(5), word, short(0, 5))],
+  ];
+  return Buffer.concat([Buffer.from("VCLMTF"), part(1, int(0), map, int(10000, 5000, actions.length)), ...actions.flatMap(([kind, body]) => [short(kind), body])]);
+}
+
+/** Pictures in places browsers do not draw them by themselves, a page colour, a form field and a hidden section. */
+export const makeDressedOdt = async () => edited(await makeOdt(), {
+  "Pictures/a.tif": makeTiff(),
+  "Pictures/b.svm": makeSvm(),
+  "styles.xml": (text) => text.replace('fo:margin="2cm"/>', 'fo:margin="2cm" fo:background-color="#ffeedd" fo:border="1pt solid #112233" fo:padding="0.5cm"/>'),
+  "content.xml": (text) => text.replace("<office:text>", '<office:text><office:forms xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0"><form:form><form:text form:id="c1" form:current-value="Written"/></form:form></office:forms>')
+    .replace("</office:text>", '<text:p><draw:frame text:anchor-type="as-char" svg:width="2cm" svg:height="2cm"><draw:image xlink:href="Pictures/a.tif"/></draw:frame><draw:frame text:anchor-type="as-char" svg:width="4cm" svg:height="2cm"><draw:image xlink:href="Pictures/b.svm"/></draw:frame>' +
+      '<draw:control text:anchor-type="as-char" svg:width="4cm" svg:height="1cm" draw:control="c1"/></text:p><text:section text:is-hidden="true" text:name="x"><text:p>Unseen</text:p></text:section></office:text>'),
+});
+
+/** Slides with words between curves, a tiled shape, upright words in a table and bars side by side. */
+export const makeDressedPptx = async () => edited(await makePptx(["Bent words"], { chart: true }), {
+  "ppt/media/a.tif": makeTiff(),
+  "ppt/slides/_rels/slide1.xml.rels": (text) => text.replace("</Relationships>", `<Relationship Id="rId7" Type="${REL}/image" Target="../media/a.tif"/></Relationships>`),
+  "ppt/slides/slide1.xml": (text) => text.replace("<a:bodyPr/>", '<a:bodyPr><a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp></a:bodyPr>')
+    .replace("</p:spTree>", '<p:sp><p:nvSpPr><p:cNvPr id="8" name="Tiles"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="8229600" y="914400"/><a:ext cx="1828800" cy="1828800"/></a:xfrm><a:prstGeom prst="rect"/><a:blipFill><a:blip r:embed="rId7"/><a:tile/></a:blipFill></p:spPr></p:sp>' +
+      '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="9" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="8229600" y="3657600"/><a:ext cx="1828800" cy="1828800"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="1828800"/></a:tblGrid><a:tr h="1828800"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Upright</a:t></a:r></a:p></a:txBody><a:tcPr vert="vert270"/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree>'),
+});
+
+/** A watermark, a shape with points of its own and one at the right margin. */
+export function makeShapesRtf() {
+  const shape = (place, props) => `{\\shp{\\*\\shpinst\\shpleft0\\shptop${place}\\shpright3000\\shpbottom${place + 1500}\\shpbxmargin\\shpbymargin\\shpwr3${Object.entries(props).map(([name, value]) => `{\\sp{\\sn ${name}}{\\sv ${value}}}`).join("")}}}`;
+  return Buffer.from("{\\rtf1\\ansi\\paperw11906\\paperh16838\\margl1440\\margr1440\\margt1440\\margb1440 Words" +
+    shape(0, { shapeType: 136, gtextUNICODE: "DRAFT", gtextFont: "Arial", fillColor: 255, fLine: 0, posh: 2, posv: 2, posrelv: 0 }) +
+    shape(2000, { shapeType: 0, geoRight: 100, geoBottom: 100, pVerticies: "8;3;(0,0);(100,0);(50,100)", pSegmentInfo: "2;4;16384;2;24577;32768", fillColor: 65280 }) +
+    shape(5000, { shapeType: 5, posh: 3 }) + "\\par}", "latin1");
 }

@@ -7,6 +7,7 @@ import { hasShapes, takeShapes } from "./docx-shapes.js";
 import { hasTabs, TabStops } from "./docx-tabs.js";
 import { mathToMarkup } from "./math.js";
 import { metafileToSvg } from "./metafile.js";
+import { isTiff, tiffToPng } from "./tiff.js";
 import { formatValue } from "./number-format.js";
 import { themeColors } from "./drawing-ml.js";
 import { readOoxmlChart } from "./ooxml-chart.js";
@@ -142,9 +143,20 @@ function showCheckBoxes(part) {
   }
 }
 
+/** What others wrote in the margin, by number. */
+async function readComments(read) {
+  const part = await read("word/comments.xml");
+  const words = (paragraph) => elements(paragraph, "*").map((node) => ({ t: node.textContent, tab: "\t", br: "\n" })[node.localName] ?? "").join("");
+  return new Map((part ? elements(part, "comment") : []).map((note) => [attribute(note, "id"), {
+    text: elements(note, "p").map(words).join("\n").trim(), author: attribute(note, "author") ?? "",
+    // Word writes the time of its own clock, and a sign for another one.
+    date: (attribute(note, "date") ?? "").replace(/Z$/, ""),
+  }]));
+}
+
 /** Leaves places in the main text, headers and notes. Returns the markup for each place. */
 async function markPlaces(archive) {
-  const places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), changed: false };
+  const places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), notes: [], changed: false };
   let count = 0;
   const texts = new Map();
   for (const entry of archive.file(/^word\/(document|header|footer|footnotes|endnotes)\d*\.xml$/i)) texts.set(entry, await entry.async("string"));
@@ -156,7 +168,7 @@ async function markPlaces(archive) {
   for (const [entry, text] of texts) {
     const counts = (numbered && (hasPageFields(text) || (/document\d*\.xml$/i.test(entry.name) && (text.includes("pgNumType") || text.split("sectPr").length > 3)))) || text.includes("pgBorders");
     const breaks = /document\d*\.xml$/i.test(entry.name) && !text.includes("lastRenderedPageBreak") && text.split("<w:sectPr").length > 2;
-    if (!breaks && !counts && !mayHaveControls(text) && !text.includes("checkBox") && !hasShapes(text) && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
+    if (!breaks && !counts && !mayHaveControls(text) && !text.includes("checkBox") && !hasShapes(text) && !hasTabs(text) && !PDF_PICTURE.test(text) && !mayHaveEmpty(text) && !/<(?:\w+:)?(?:oMath|footnoteReference|endnoteReference|commentReference)\b|type="column"|descr="[^"]|<(?:\w+:)?(?:tblHeader|cantSplit)\b|equalWidth="(?:0|false|off)"/.test(text)) continue;
     const part = parse(text);
     if (!part) continue;
     const place = (kind) => {
@@ -206,6 +218,16 @@ async function markPlaces(archive) {
       for (const raised of elements(note.parentNode, "vertAlign")) raised.remove();
     }
     if (/document\d*\.xml$/i.test(entry.name)) {
+      const marks = elements(part, "commentReference");
+      const comments = marks.length ? await readComments(read) : null;
+      for (const sign of marks) {
+        const run = sign.closest("r");
+        const note = comments.get(attribute(sign, "id"));
+        if (!run || !note?.text) continue;
+        const mark = place("comment");
+        run.before(mark);
+        places.notes.push({ ...note, page: { anchor: mark.getAttributeNS(WORD, "name") } });
+      }
       for (const note of elements(part, "footnoteReference")) note.closest("r")?.before(place("note"));
       for (const [name, kind] of [["tblHeader", "head"], ["cantSplit", "whole"]]) {
         for (const setting of elements(part, name)) {
@@ -228,10 +250,10 @@ async function markPlaces(archive) {
 /**
  * Changes the opened package. Says whether it did, and gives the equations,
  * the descriptions of pictures, the widths of columns, the page numbers,
- * the numbering of sections, the tab stops and the shapes by the name of their place. Anything that goes wrong leaves the document as it was.
+ * the numbering of sections, the tab stops and the shapes by the name of their place, and the comments. Anything that goes wrong leaves the document as it was.
  */
 export async function prepareDocx(archive) {
-  let places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), changed: false };
+  let places = { math: new Map(), alt: new Map(), widths: new Map(), fields: new Map(), sections: new Map(), tabs: new Map(), shapes: new Map(), notes: [], changed: false };
   try {
     places = await markPlaces(archive);
   } catch (error) {
@@ -246,15 +268,16 @@ async function drawPictures(archive) {
     const text = await archive.file(path)?.async("string");
     return text ? parse(text) : null;
   };
-  const drawings = archive.file(/\.(emf|wmf)$/i);
+  const drawings = archive.file(/\.(emf|wmf|tiff?)$/i);
   const charts = archive.file(/^word\/charts\/[^/]+\.xml$/i);
   const types = drawings.length + charts.length ? await read("[Content_Types].xml") : null;
   if (!types) return false;
   const drawn = new Map();
 
   await Promise.all(drawings.map(async (entry) => {
-    const svg = metafileToSvg(await entry.async("uint8array"));
-    if (svg) drawn.set(entry.name, svg);
+    const bytes = await entry.async("uint8array");
+    const picture = isTiff(bytes) ? await tiffToPng(bytes) : metafileToSvg(bytes);
+    if (picture) drawn.set(entry.name, picture);
   }));
 
   if (charts.length) {
@@ -271,11 +294,11 @@ async function drawPictures(archive) {
     }
   }
 
-  for (const [path, svg] of drawn) {
-    archive.file(path, svg);
+  for (const [path, picture] of drawn) {
+    archive.file(path, picture);
     const type = types.createElementNS(TYPES, "Override");
     type.setAttribute("PartName", path);
-    type.setAttribute("ContentType", "image/svg+xml");
+    type.setAttribute("ContentType", typeof picture === "string" ? "image/svg+xml" : "image/png");
     // The renderer takes the first entry that fits.
     types.documentElement.prepend(type);
   }
