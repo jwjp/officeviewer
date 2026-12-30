@@ -5,11 +5,12 @@ import { chartToSvg } from "./chart.js";
 import { embeddedPicture } from "./embedded.js";
 import { fillCss } from "./fill.js";
 import { problem } from "./flow-view.js";
+import { isTiff, tiffToPng } from "./tiff.js";
 import { isMetafile, metafileUrl } from "./metafile.js";
 import { formatNumber } from "./numbering.js";
 import { readOdfChart } from "./odf-chart.js";
 import { fitPath, shapeOutline } from "./shapes.js";
-import { bendText } from "./word-art.js";
+import { bendText, pictureData } from "./word-art.js";
 
 const UNITS = { in: 96, inch: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72, pc: 16, px: 1 };
 export const px = (length) => {
@@ -27,9 +28,21 @@ export const make = (name, className) => {
 const LINE = 1.17;
 
 const SKIPPED = new Set(["text:tracked-changes", "text:sequence-decls", "text:variable-decls", "text:user-field-decls",
-  "text:dde-connection-decls", "text:alphabetical-index-auto-mark-file", "office:forms", "office:annotation",
+  "text:dde-connection-decls", "text:alphabetical-index-auto-mark-file", "office:forms",
   "office:annotation-end", "office:event-listeners", "svg:title", "svg:desc", "text:bookmark-end",
   "text:change", "text:change-start", "text:change-end", "text:soft-page-break"]);
+
+/** The words of a part without their look. */
+export function plainText(node) {
+  const words = (parent) => [...parent.childNodes].map((child) => {
+    if (child.nodeType === Node.TEXT_NODE) return child.data;
+    return { "text:s": " ".repeat(Math.min(1000, Number(child.getAttribute?.("text:c") ?? 1))), "text:tab": "\t", "text:line-break": "\n", "office:annotation": "" }[child.nodeName] ?? words(child);
+  }).join("");
+  return [...node.querySelectorAll("p, h")].map(words).join("\n").trim();
+}
+/** What someone wrote in the margin. */
+export const commentOf = (node) => ({ text: plainText(node), author: kid(node, "dc:creator")?.textContent ?? "", date: kid(node, "dc:date")?.textContent ?? "" });
+
 export const SHAPES = new Set(["draw:frame", "draw:custom-shape", "draw:rect", "draw:ellipse", "draw:circle", "draw:line",
   "draw:connector", "draw:path", "draw:polygon", "draw:polyline", "draw:regular-polygon", "draw:measure", "draw:caption", "draw:g", "draw:a", "draw:control"]);
 
@@ -151,10 +164,13 @@ export class Converter {
     this.lastList = new Map();
     this.headings = [];
     this.notes = [];
+    this.comments = [];
     this.notesAtEnd = this.styles.notes?.getAttribute("text:footnotes-position") === "document";
     this.pictures = [];
     this.urls = new Map();
     this.ids = 0;
+    this.controls = new Map([...content.getElementsByTagName("office:forms")].flatMap((forms) => [...forms.getElementsByTagName("*")])
+      .map((control) => [control.getAttribute("xml:id") ?? control.getAttribute("form:id"), control]).filter(([id]) => id));
     // Text in the shapes of a presentation takes its style from the shape.
     this.shapeText = null;
   }
@@ -230,6 +246,14 @@ export class Converter {
 
   inlineElement(node, target) {
     switch (node.nodeName) {
+      case "office:annotation": {
+        const mark = make("span");
+        mark.id = `officeview-comment-${this.comments.length}`;
+        const note = commentOf(node);
+        if (note.text) this.comments.push({ ...note, page: { anchor: mark.id } });
+        target.append(mark);
+        break;
+      }
       case "text:s":
         target.append(" ".repeat(Math.min(1000, Number(node.getAttribute("text:c") ?? 1))));
         break;
@@ -315,7 +339,9 @@ export class Converter {
     const chain = [...this.styles.chain("paragraph", name), ...this.shapeStyles(item?.level)];
     const props = this.styles.props(chain, "paragraph");
     const text = this.styles.props(chain, "text");
-    this.setText(style, { "fo:font-size": this.shapeText ? "18pt" : "12pt", ...text });
+    // Headings stand out even when the file has no style for them.
+    const usual = node.nodeName === "text:h" && !name ? { "fo:font-size": "14pt", "fo:font-weight": "bold" } : { "fo:font-size": this.shapeText ? "18pt" : "12pt" };
+    this.setText(style, { ...usual, ...text });
     if (text["fo:background-color"]) style.backgroundColor = "";
     setBox(style, props);
     for (const side of ["", "-top", "-right", "-bottom", "-left"]) {
@@ -510,7 +536,7 @@ export class Converter {
     else if (SHAPES.has(name)) {
       const shape = this.shape(node, true);
       if (shape) out.float(shape, Number(node.getAttribute("text:anchor-page-number") ?? 1));
-    } else if (node.getAttribute("text:display") !== "none" && !name.endsWith("-source")) {
+    } else if (node.getAttribute("text:display") !== "none" && node.getAttribute("text:is-hidden") !== "true" && !name.endsWith("-source")) {
       // Sections, tables of contents and other indexes.
       const props = this.styles.props(this.styles.chain("section", node.getAttribute("text:style-name")), "section");
       out.enter?.(props);
@@ -620,6 +646,8 @@ export class Converter {
       else if (drawn["draw:fill"] && drawn["draw:fill"] !== "none") this.fill(cell, drawn, 0, 0);
     }
     setBox(cell.style, props);
+    if (/^tb/.test(props["style:writing-mode"] ?? "") && !this.shapeText) cell.style.writingMode = "vertical-rl";
+    if (props["style:background-image"]?.hasAttribute("xlink:href") && !this.shapeText) this.fill(cell, { "style:background-image": props["style:background-image"] });
     cell.style.verticalAlign = { middle: "middle", bottom: "bottom" }[props["style:vertical-align"] ?? props["draw:textarea-vertical-align"]] ?? "top";
     this.withStyles(chain, () => this.blocks(source, this.into(cell)));
     // The cell has the borders already.
@@ -635,7 +663,7 @@ export class Converter {
       const shape = inner && this.shape(inner, onPage);
       return shape ? this.linked(shape, node.getAttribute("xlink:href")) : null;
     }
-    if (node.nodeName === "draw:control") return null;
+    if (node.nodeName === "draw:control" && !this.controls.has(node.getAttribute("draw:control"))) return null;
     const chain = this.shapeChain(node);
     const props = this.styles.props(chain, "graphic");
     const box = make("span");
@@ -644,6 +672,11 @@ export class Converter {
 
     if (["draw:line", "draw:connector", "draw:measure"].includes(node.nodeName)) {
       this.draw(box, this.lineOf(node, { x, y, width, height }), props, width, height);
+      if (node.textContent.trim()) {
+        const words = make("span", "line-text");
+        this.withStyles(chain, () => this.blocks(node, { ...this.into(words), float() {} }));
+        box.append(words);
+      }
     } else if (node.nodeName === "draw:g") {
       const spots = kids(node).filter((child) => SHAPES.has(child.nodeName)).map((part) => ({ part, box: this.boxOf(part) }));
       if (!spots.length) return null;
@@ -658,10 +691,13 @@ export class Converter {
         if (shape) parts.append(shape);
       }
       box.append(parts);
+    } else if (node.nodeName === "draw:control") {
+      this.control(this.controls.get(node.getAttribute("draw:control")), box, chain);
     } else if (node.nodeName === "draw:frame") {
       this.frame(node, box, { chain, props, width, height });
     } else {
-      this.drawn(node, box, { chain, props, width: width ?? 0, height: height ?? 0 });
+      const known = "draw:fill" in props || "draw:fill-color" in props || this.shapeText;
+      this.drawn(node, box, { chain, props: known ? props : { ...props, "draw:fill": "solid", "draw:fill-color": "#99ccff" }, width: width ?? 0, height: height ?? 0 });
     }
 
     const share = node.getAttribute("style:rel-width");
@@ -669,11 +705,29 @@ export class Converter {
     else if (width !== undefined) box.style.width = `${width}px`;
     const grows = kid(node, "draw:text-box") && !this.shapeText;
     if (height !== undefined) box.style[grows ? "minHeight" : "height"] = `${height}px`;
+    else if (grows) box.style.minHeight = kid(node, "draw:text-box").getAttribute("fo:min-height") ?? "";
     const tall = node.getAttribute("style:rel-height");
     if (/^\d+%$/.test(tall ?? "") && (onPage || node.getAttribute("text:anchor-type") === "page")) box.style.height = tall;
     this.place(node, box, props, { x, y, width, onPage });
     this.turn(node, box, x !== undefined || y !== undefined);
     return box;
+  }
+
+  /** A field of a form as it was left: its words, choice or tick. */
+  control(field, box, chain) {
+    const kind = field.localName;
+    const value = (name) => field.getAttribute(`form:${name}`);
+    const face = make("span", `control ${kind}`);
+    const words = [...field.getElementsByTagName("form:property")].find((entry) => entry.getAttribute("form:property-name") === "Text")?.getAttribute("office:string-value");
+    const chosen = kids(field, "form:option").filter((option) => option.getAttribute("form:current-selected") === "true").map((option) => option.getAttribute("form:label"));
+    if (kind === "checkbox" || kind === "radio") {
+      const isOn = (value("current-state") ?? value("state")) === "checked" || (value("current-selected") ?? value("selected")) === "true";
+      face.textContent = `${kind === "radio" ? (isOn ? "◉" : "○") : (isOn ? "☑" : "☐")} ${value("label") ?? ""}`;
+    } else if (kind === "button" || kind === "fixed-text" || kind === "frame") face.textContent = value("label") ?? "";
+    else if (kind === "password") face.textContent = "•".repeat(Math.min(40, (value("current-value") ?? value("value") ?? "").length));
+    else face.textContent = chosen.join("\n") || (words ?? value("current-value") ?? value("value") ?? "");
+    this.setText(face.style, this.styles.props(chain, "text"));
+    box.append(face);
   }
 
   linked(shape, href) {
@@ -723,6 +777,7 @@ export class Converter {
     const { style } = box;
     const anchor = node.getAttribute("text:anchor-type");
     if (onPage || anchor === "page") {
+      box.place = { across: props["style:horizontal-pos"], acrossFrom: props["style:horizontal-rel"], down: props["style:vertical-pos"], downFrom: props["style:vertical-rel"] };
       style.position = "absolute";
       style.left = `${x ?? 0}px`;
       style.top = `${y ?? 0}px`;
@@ -756,11 +811,28 @@ export class Converter {
       return;
     }
     style.float = horizontal === "right" || wrap === "left" || (wrap !== "right" && x > 200) ? "right" : "left";
+    if (horizontal === "from-left" && x > 0) {
+      if (style.float === "left") style.marginLeft = `${x}px`;
+      else if (width) style.marginRight = `max(0px, calc(100% - ${x + width}px))`;
+    }
+    if (props["style:vertical-pos"] === "from-top" && y > 4 && y <= 300) {
+      // The first lines have the full width.
+      style.marginTop = `${y}px`;
+      style.shapeOutside = `inset(${y}px 0 0 0)`;
+    }
   }
 
   /** A frame lists the same content in several forms, best first. */
   frame(node, box, { chain, props, width, height }) {
-    if (!this.shapeText) setBox(box.style, props);
+    if (!this.shapeText) {
+      setBox(box.style, props);
+      if (/^(solid|gradient|bitmap|hatch)$/.test(props["draw:fill"])) {
+        box.style.backgroundColor = "";
+        box.style.isolation = "isolate";
+        const clear = Number.parseFloat(props["style:background-transparency"]);
+        box.append(this.backdrop({ "draw:fill-color": props["fo:background-color"], ...(clear > 0 && { "draw:opacity": `${100 - clear}%` }), ...props }, width, height));
+      }
+    }
     const text = kid(node, "draw:text-box");
     if (text) {
       if (this.shapeText) {
@@ -843,21 +915,47 @@ export class Converter {
       this.urls.set(href, (async () => {
         const bytes = await this.zip.file(href.replace(/^\.\//, ""))?.async("uint8array");
         if (bytes && isMetafile(bytes)) return metafileUrl(bytes);
+        const png = bytes && isTiff(bytes) && await tiffToPng(bytes);
+        if (png) return URL.createObjectURL(new Blob([png], { type: "image/png" }));
         const type = bytes && imageType(bytes);
+        const clear = type === "image/bmp" && await withMask(bytes);
+        if (clear) return URL.createObjectURL(clear);
         return type ? URL.createObjectURL(new Blob([bytes], { type })) : null;
       })());
     }
     return this.urls.get(href);
   }
 
+  named = (kind, name) => this.styles.common.get(`draw:${kind} ${name}`);
+
   /** Colour, gradient, hatch or picture behind an element. */
   fill(element, props, width, height) {
-    const named = (kind, name) => this.styles.common.get(`draw:${kind} ${name}`);
-    const css = fillCss(props, named);
-    const picture = css.picture && this.pictureUrl(css.picture);
+    const css = fillCss(props, this.named);
+    let { picture } = css;
     delete css.picture;
+    // Older files name the picture beside the other settings.
+    const old = props["draw:fill"] ? null : props["style:background-image"];
+    if (old?.getAttribute("xlink:href")) {
+      picture = old.getAttribute("xlink:href");
+      const repeat = old.getAttribute("style:repeat") ?? "repeat";
+      if (repeat === "stretch") css.backgroundSize = "100% 100%";
+      else [css.backgroundRepeat, css.backgroundPosition] = [repeat, old.getAttribute("style:position") ?? (repeat === "repeat" ? "0 0" : "center")];
+    }
     Object.assign(element.style, css);
-    if (picture) this.pictures.push(picture.then((url) => { if (url) element.style.backgroundImage = `url("${url}")`; }));
+    const isPicture = props["draw:fill"] === "bitmap" || picture;
+    if (isPicture) {
+      this.pictures.push(Promise.resolve(picture && this.pictureUrl(picture)).then((url) => {
+        if (url) element.style.backgroundImage = `url("${url}")`;
+        else element.style.backgroundColor = props["draw:fill-color"] ?? "";
+      }));
+    }
+  }
+
+  /** The same in a layer of its own, so that it can be seen through without the words. */
+  backdrop(props, width, height) {
+    const layer = make("span", "backdrop");
+    this.fill(layer, props, width, height);
+    return layer;
   }
 
   /** Draws outlines: a filled layer for each part, and the lines above them. */
@@ -961,6 +1059,8 @@ export class Converter {
     if (isBent) {
       inner.classList.remove("shrink");
       inner.dataset.bend = JSON.stringify({ paths: parts.flatMap(({ d }) => d.match(/M[^M]+/g) ?? []), w: width, h: height, isFitted: true, ...this.letterPaint(props) });
+      const { picture } = fillCss(props, this.named);
+      if (picture) this.pictures.push(this.pictureUrl(picture).then((url) => { if (url) inner.dataset.letters = url; }));
     }
     if (words.childElementCount) box.append(inner);
   }
@@ -1072,6 +1172,30 @@ function imageType(bytes) {
   return null;
 }
 
+const MASK = [0x62, 0x19, 0x09, 0x25, 0x01, 0x02, 0xb2, 0xac, 0x02];
+
+/** LibreOffice adds a second bitmap to a BMP, which is white where the first is clear. */
+async function withMask(bytes) {
+  const start = bytes.findIndex((byte, at) => byte === MASK[0] && MASK.every((part, index) => bytes[at + index] === part));
+  if (start < 0) return null;
+  try {
+    const [picture, mask] = await Promise.all([bytes, bytes.subarray(start + MASK.length)].map((part) => createImageBitmap(new Blob([part], { type: "image/bmp" }))));
+    const canvas = new OffscreenCanvas(picture.width, picture.height);
+    const context = canvas.getContext("2d");
+    const pixels = (source) => {
+      context.drawImage(source, 0, 0, picture.width, picture.height);
+      return context.getImageData(0, 0, picture.width, picture.height);
+    };
+    const covers = pixels(mask).data;
+    const result = pixels(picture);
+    for (let index = 0; index < covers.length; index += 4) result.data[index + 3] = 255 - covers[index];
+    context.putImageData(result, 0, 0);
+    return await canvas.convertToBlob();
+  } catch {
+    return null;
+  }
+}
+
 async function read(zip, name) {
   const text = await zip.file(name)?.async("string");
   if (!text) return null;
@@ -1081,8 +1205,11 @@ async function read(zip, name) {
 }
 
 /** Bends the words that follow a curve, once they are in the page. */
-export function bendWords(root) {
-  for (const node of root.querySelectorAll("[data-bend]")) bendText(node, JSON.parse(node.dataset.bend));
+export async function bendWords(root) {
+  for (const node of root.querySelectorAll("[data-bend]")) {
+    const picture = node.dataset.letters && await pictureData(node.dataset.letters);
+    bendText(node, { ...JSON.parse(node.dataset.bend), picture });
+  }
 }
 
 /** Opens the parts every OpenDocument file has. */

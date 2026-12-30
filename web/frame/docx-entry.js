@@ -82,7 +82,7 @@ runFrame(async (bytes, root, hooks) => {
   const view = new FlowView(root, hooks);
   const archive = await JSZip.loadAsync(bytes);
   const paged = await hasSavedPages(archive);
-  const { changed, math, alt, widths, fields, sections, tabs, tabDistance, shapes } = await prepareDocx(archive);
+  const { changed, math, alt, widths, fields, sections, tabs, tabDistance, shapes, notes } = await prepareDocx(archive);
   if (changed) bytes = await archive.generateAsync({ type: "uint8array" });
   const model = await renderAsync(bytes, view.body, view.styles, {
     className: "docx",
@@ -114,5 +114,5 @@ runFrame(async (bytes, root, hooks) => {
   for (const edge of view.body.querySelectorAll("header, footer")) setTabs(edge, tabDistance);
   settleShapes(view.body);
   view.start();
-  return { view, outline: view.outline(levelOf) };
+  return { view, outline: view.outline(levelOf), notes };
 });

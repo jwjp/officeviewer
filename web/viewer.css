@@ -62,3 +62,6 @@
   .print-page { position: relative; overflow: hidden; break-after: page; break-inside: avoid; }
   .print-page:last-child { break-after: auto; }
 }
+
+/* Bent words are drawn as a picture. These letters can be found and selected. */
+:is(.bent, .bent *) { color: transparent !important; background: none !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; }

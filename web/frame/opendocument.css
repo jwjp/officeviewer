@@ -19,3 +19,12 @@
 
 /* Bent words are drawn as a picture. These letters can be found and selected. */
 :is(.bent, .bent *) { color: transparent !important; }
+
+/* What lies behind the words of a page or frame. */
+:is(.odt, .odp) .backdrop { position: absolute; inset: 0; z-index: -1; }
+.odt > .page-line { position: absolute; pointer-events: none; }
+:is(.odt, .odp) .line-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; }
+.odt .line-text p { white-space: pre; }
+:is(.odt, .odp) .control { position: absolute; inset: 0; box-sizing: border-box; padding: 1px 4px; overflow: hidden; white-space: pre-wrap; font-size: 10pt; border: 1px solid #9aa5ae; }
+:is(.odt, .odp) .control:is(.checkbox, .radio, .fixed-text) { border: 0; padding: 0; }
+:is(.odt, .odp) .control.button { display: grid; place-items: center; background: #e8ebee; }

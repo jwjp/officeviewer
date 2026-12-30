@@ -30,6 +30,8 @@ function setColumns(article, props, room) {
   return true;
 }
 
+const SIDES = ["top", "right", "bottom", "left"];
+
 class TextDocument extends Converter {
   floating = [];
 
@@ -41,9 +43,7 @@ class TextDocument extends Converter {
     const { style } = section;
     style.width = `${px(props["fo:page-width"]) ?? 794}px`;
     style.minHeight = `${px(props["fo:page-height"]) ?? 1123}px`;
-    for (const side of ["top", "right", "bottom", "left"]) {
-      style.setProperty(`padding-${side}`, props[`fo:margin-${side}`] ?? props["fo:margin"] ?? "2cm");
-    }
+    for (const side of SIDES) style.setProperty(`padding-${side}`, `${this.edgeOf(props, side).all}px`);
     if (props["fo:background-color"]?.startsWith("#")) style.backgroundColor = props["fo:background-color"];
     const article = make("article");
     setColumns(article, props, this.roomOf(props));
@@ -52,9 +52,64 @@ class TextDocument extends Converter {
     return section;
   }
 
+  /** The space at a side of the page: the margin, and a border with its distance from the text. */
+  edgeOf(props, side) {
+    const get = (name) => props[`fo:${name}-${side}`] ?? props[`fo:${name}`];
+    const margin = px(get("margin") ?? "2cm") ?? 0;
+    const line = get("border");
+    const wide = line && line !== "none" ? px(line.split(" ")[0]) ?? 0 : 0;
+    return { margin, wide, all: margin + wide + (px(get("padding")) ?? 0) };
+  }
+
   /** The width of the text on a page. */
   roomOf(props) {
-    return (px(props["fo:page-width"]) ?? 794) - ["left", "right"].reduce((sum, side) => sum + (px(props[`fo:margin-${side}`] ?? props["fo:margin"] ?? "2cm") ?? 0), 0);
+    return (px(props["fo:page-width"]) ?? 794) - this.edgeOf(props, "left").all - this.edgeOf(props, "right").all;
+  }
+
+  /** What lies behind the text: a gradient or picture, and the border around it. */
+  paper(section, master) {
+    for (const old of section.querySelectorAll(":scope > .backdrop, :scope > .page-line")) old.remove();
+    const { props } = this.layoutOf(master);
+    this.styles.scope = "styles";
+    const own = this.styles.props(this.styles.chain("drawing-page", this.styles.masters.get(master)?.getAttribute("draw:style-name"), false), "drawing-page");
+    this.styles.scope = "content";
+    const look = own["draw:fill"] && own["draw:fill"] !== "none" ? own : props;
+    if (/^(gradient|bitmap|hatch)$/.test(look["draw:fill"]) || (!look["draw:fill"] && look["style:background-image"]?.hasAttribute("xlink:href"))) {
+      section.style.isolation = "isolate";
+      const layer = this.backdrop(look);
+      if (own["draw:background-size"] === "border") layer.style.inset = SIDES.map((side) => `${this.edgeOf(props, side).margin}px`).join(" ");
+      section.prepend(layer);
+    }
+    if (SIDES.some((side) => this.edgeOf(props, side).wide)) {
+      const line = make("span", "page-line");
+      setBox(line.style, Object.fromEntries(Object.entries(props).filter(([name]) => name.startsWith("fo:border"))));
+      line.style.inset = SIDES.map((side) => `${this.edgeOf(props, side).margin}px`).join(" ");
+      section.prepend(line);
+    }
+  }
+
+  /** Shapes bound to a page may name a place on it instead of a distance. */
+  settle(shape, section, master) {
+    const place = (shape.querySelector(":scope > *")?.place && shape.tagName === "A" ? shape.firstElementChild : shape).place;
+    if (!place) return;
+    const { props } = this.layoutOf(master);
+    const edge = (side, from) => (/content/.test(from ?? "") ? this.edgeOf(props, side).all : 0);
+    const { style } = shape;
+    const { across, acrossFrom, down, downFrom } = place;
+    const [left, right, top, bottom] = [edge("left", acrossFrom), edge("right", acrossFrom), edge("top", downFrom), edge("bottom", downFrom)];
+    const [wide, high] = [section.offsetWidth, section.offsetHeight];
+    const [w, h] = [shape.offsetWidth, shape.offsetHeight];
+    if (/^(left|center|right)$/.test(across)) {
+      style.translate = "";
+      style.left = `${{ left, center: (left + wide - right - w) / 2, right: wide - right - w }[across]}px`;
+    } else if (left) style.left = `${Number.parseFloat(style.left) + left}px`;
+    if (/^(top|middle|bottom)$/.test(down)) style.top = `${{ top, middle: (top + high - bottom - h) / 2, bottom: high - bottom - h }[down]}px`;
+    else if (top) style.top = `${Number.parseFloat(style.top) + top}px`;
+    // Nothing lies wholly outside of its page.
+    if (shape.offsetLeft >= wide || shape.offsetTop >= high) {
+      style.left = `${Math.max(0, Math.min(shape.offsetLeft, wide - w))}px`;
+      style.top = `${Math.max(0, Math.min(shape.offsetTop, high - h))}px`;
+    }
   }
 
   /** Puts the header and footer for this page number around the text. */
@@ -106,6 +161,7 @@ class TextDocument extends Converter {
       if (props) {
         const page = this.layoutOf(article.parentElement.dataset.master).props;
         setColumns(plain, props, this.roomOf(page) - (px(props["fo:margin-left"]) ?? 0) - (px(props["fo:margin-right"]) ?? 0));
+        if (props["fo:background-color"]) plain.style.backgroundColor = props["fo:background-color"];
         if (props["text:dont-balance-text-columns"] !== "true") plain.dataset.balanced = "";
       } else {
         const page = this.layoutOf(article.parentElement.dataset.master).props;
@@ -115,7 +171,7 @@ class TextDocument extends Converter {
       else article.replaceWith(plain);
       article = plain;
     };
-    const isColumned = (props) => Number(props["style:columns"]?.getAttribute("fo:column-count")) > 1;
+    const isColumned = (props) => Number(props["style:columns"]?.getAttribute("fo:column-count")) > 1 || /^#/.test(props["fo:background-color"] ?? "");
     const out = {
       get lastBlock() { return article?.lastElementChild; },
       add: (block, { props = {}, master: next } = {}) => {
@@ -209,8 +265,14 @@ class TextDocument extends Converter {
       master = section.dataset.run === run ? this.following(master) : section.dataset.master;
       run = section.dataset.run;
       this.margins(section, master, index + 1, master !== before);
+      this.paper(section, master);
+      section.dataset.master = master;
     });
-    for (const { shape, page } of this.floating) sections[Math.min(sections.length, page) - 1]?.append(shape);
+    for (const { shape, page } of this.floating) {
+      const section = sections[Math.min(sections.length, page) - 1];
+      section?.append(shape);
+      if (section) this.settle(shape, section, section.dataset.master);
+    }
     await Promise.all(this.pictures);
     sections.forEach((section, index) => {
       for (const field of section.querySelectorAll(".page-number")) {
@@ -236,8 +298,8 @@ runFrame(async (bytes, root, hooks) => {
   await converter.finish(view.body);
   await settle(view.body);
   for (const edge of view.body.querySelectorAll("header, footer")) setTabs(edge, converter.tabDistance());
-  bendWords(view.body);
+  await bendWords(view.body);
   view.start();
   const levelOf = (node) => (node.dataset.level === undefined ? undefined : Number(node.dataset.level));
-  return { view, outline: view.outline(levelOf) };
+  return { view, outline: view.outline(levelOf), notes: converter.comments };
 });

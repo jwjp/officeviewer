@@ -2,7 +2,7 @@ import { followLanguage, pageLanguage } from "./site.js";
 
 const texts = {
   ko: {
-    open: "열기", openTitle: "문서 열기 (Ctrl+O)", pages: "쪽", pagesTitle: "쪽 미리보기", outline: "목차",
+    open: "열기", openTitle: "문서 열기 (Ctrl+O)", pages: "쪽", pagesTitle: "쪽 미리보기", outline: "목차", notes: "메모", speakerNotes: "{page}쪽 발표자 노트",
     back: "이전 위치로 (Alt+←)", rotate: "오른쪽으로 돌리기", resumed: "지난번에 읽던 곳부터 보여 줍니다.",
     page: "현재 쪽", part: "현재 장", zoomOut: "축소", zoomIn: "확대", zoom: "배율", fitWidth: "너비 맞춤", fitPage: "쪽 맞춤",
     find: "찾기", findPrevious: "이전 결과", findNext: "다음 결과", findNone: "없음",
@@ -41,7 +41,7 @@ const texts = {
     failed: "문서를 읽는 중 문제가 생겼습니다. 파일이 손상되었거나 아직 지원하지 않는 내용이 있을 수 있습니다.",
   },
   en: {
-    open: "Open", openTitle: "Open a document (Ctrl+O)", pages: "Pages", pagesTitle: "Pages in a side bar", outline: "Contents",
+    open: "Open", openTitle: "Open a document (Ctrl+O)", pages: "Pages", pagesTitle: "Pages in a side bar", outline: "Contents", notes: "Notes", speakerNotes: "Speaker notes, slide {page}",
     back: "Back to where you were (Alt+Left)", rotate: "Turn right", resumed: "Continued where you stopped last time.",
     page: "Current page", part: "Current chapter", zoomOut: "Zoom out", zoomIn: "Zoom in", zoom: "Zoom", fitWidth: "Fit width", fitPage: "Fit page",
     find: "Find", findPrevious: "Previous match", findNext: "Next match", findNone: "None",

@@ -5,7 +5,8 @@ import { bitmapFile, metafileToSvg } from "../web/frame/metafile.js";
 import { formatValue } from "../web/frame/number-format.js";
 import { readRtf } from "../web/frame/rtf-reader.js";
 import { calculator, fitPath, shapeOutline } from "../web/frame/shapes.js";
-import { makeEmf, makeRtf } from "./fixtures.mjs";
+import { readTiff } from "../web/frame/tiff.js";
+import { makeEmf, makeRtf, makeSvm, makeTiff } from "./fixtures.mjs";
 
 const rtf = (body) => readRtf(Buffer.from(`{\\rtf1\\ansi\\uc1 ${body}}`, "latin1"));
 const textOf = (blocks) => blocks.flatMap((block) => block.runs ?? []).map((run) => run.text ?? "").join("");
@@ -98,4 +99,18 @@ test("charts show names and values, and escape them", () => {
 test("number formats", () => {
   const cases = [[0.256, "0%", "26%"], [1234567.891, "#,##0.00", "1,234,567.89"], [-3, "0.0;(0.0)", "(3.0)"], [1.5, "0.0##", "1.5"], [44197, "yyyy-mm-dd", "2021-01-01"], [0.75, "h:mm AM/PM", "6:00 PM"], [2500000, '0.0,,"M"', "2.5M"], [7, '[$₩-412]#,##0', "₩7"], [0.1 + 0.2, "General", "0.3"]];
   for (const [value, code, text] of cases) assert.equal(formatValue(value, code), text, code);
+});
+
+test("drawings of LibreOffice become SVG", () => {
+  const svg = metafileToSvg(new Uint8Array(makeSvm()));
+  assert.match(svg, /<path d="M37\.8 37\.8L188\.98 37\.8L188\.98 113\.39L37\.8 113\.39Z" fill="#ff0000"/);
+  assert.match(svg, />Drawn<\/text>/);
+  // Damaged ones end.
+  for (let length = 0; length < makeSvm().length; length += 7) metafileToSvg(new Uint8Array(makeSvm().subarray(0, length)));
+});
+
+test("TIFF pictures are read", async () => {
+  const { width, height, dots } = await readTiff(new Uint8Array(makeTiff()));
+  assert.deepEqual([width, height], [2, 2]);
+  assert.deepEqual([...dots], [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);
 });

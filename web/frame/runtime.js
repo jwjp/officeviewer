@@ -1,5 +1,5 @@
 // Shared by the document frames. `open(bytes, root, hooks)` returns
-// { view, outline }.
+// { view, outline, notes }.
 import { reloadOf, shortcutOf } from "../shortcuts.js";
 
 const decode = (text) => { try { return decodeURIComponent(text); } catch { return text; } };
@@ -42,7 +42,7 @@ export function runFrame(open) {
         await sized();
         const result = await open(new Uint8Array(buffer), root, hooks);
         view = result.view;
-        send("opened", { outline: result.outline ?? [] });
+        send("opened", { outline: result.outline ?? [], notes: result.notes ?? [] });
       } catch (error) {
         send("failed", { message: String(error?.message ?? error), problem: error?.problem });
       }

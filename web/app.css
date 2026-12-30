@@ -55,6 +55,9 @@ input { min-height: 32px; border: 1px solid var(--line); border-radius: 6px; bac
   .square { width: 40px; }
   .outline button { min-height: 40px; }
 }
+#notes button { white-space: pre-wrap; }
+#notes button + button { margin-top: 4px; }
+#notes small { display: block; color: var(--muted); }
 .outline button { display: block; width: 100%; min-height: 0; padding: 5px 8px; text-align: left; line-height: 1.4; overflow-wrap: anywhere; }
 
 .welcome, .problem { margin: auto; width: min(560px, 100%); max-height: 100%; overflow: auto; padding: 24px; }

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeEpub, makeHwp, makeLongDocx, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeTableDocx, makeVmlDocx, makeWordArtDocx, makeTabsDocx } from "./fixtures.mjs";
+import { lockOdf, lockOffice, makeArticleDocx, makeColumnRtf, makeDocx, makeDrawingDocx, makeDressedOdt, makeDressedPptx, makeEpub, makeHwp, makeLongDocx, makeNoted, makeNumberedDocx, makeOdp, makeOdt, makePdf, makePptx, makeRtf, makeShapesDocx, makeShapesRtf, makeTableDocx, makeVmlDocx, makeWordArtDocx, makeTabsDocx } from "./fixtures.mjs";
 
 const frameOf = (page) => page.frameLocator(".document-frame");
 const highlights = (target) => target.evaluate(() => CSS.highlights.get("find")?.size ?? 0);
@@ -459,6 +459,9 @@ test("screens have no accessibility problems", async ({ page }) => {
   await expect(frameOf(page).getByRole("heading", { level: 1 })).toHaveText("첫 번째 제목");
   await page.click("#outlineButton");
   await check();
+  await page.setInputFiles("#fileInput", { name: "b.docx", mimeType: "", buffer: await makeNoted.docx() });
+  await page.click("#notesButton");
+  await check();
 });
 
 test.describe("phones", () => {
@@ -782,6 +785,68 @@ test("RTF: text, tables, notes, pages and links", async ({ page }) => {
   await expect(page.locator("#findCount")).toHaveText("1/1");
   await frame.getByText("example link").click();
   await expect(page.locator("#linkUrl")).toHaveText("https://example.com/rtf");
+});
+
+for (const [format, pageOfNote] of Object.entries({ docx: 2, pptx: 2, odt: 2, odp: 2, rtf: 2, hwp: 1, pdf: 2 })) {
+  test(`${format.toUpperCase()}: comments and speaker notes are listed and lead to their page`, async ({ page }) => {
+    await open(page, `noted.${format}`, await makeNoted[format]());
+    await page.click("#notesButton");
+    const comment = page.locator("#notes button", { hasText: "A comment" });
+    await expect(comment).toHaveCount(1);
+    if (format !== "odp") await expect(comment).toContainText("Ann Bee");
+    if (format === "docx") await expect(comment).toContainText("in two lines");
+    if (format === "docx" || format === "pptx") await expect(comment).toContainText(/2026.*3:04/);
+    await expect(page.locator("#notes button")).toHaveCount(format === "pptx" || format === "odp" ? 2 : 1);
+    if (format === "pptx" || format === "odp") await expect(page.locator("#notes button").first()).toHaveText(/slide 2\s*Say hello$/);
+    await comment.click();
+    await expect(page.locator("#pageInput")).toHaveValue(String(pageOfNote));
+    // They are beside the text, not in it.
+    if (["docx", "odt", "rtf"].includes(format)) await expect(frameOf(page).locator("body")).not.toContainText("A comment");
+    await page.setInputFiles("#fileInput", { name: "a.rtf", mimeType: "", buffer: makeRtf() });
+    await expect(page.locator("#outlineButton")).toBeVisible();
+    await expect(page.locator("#notesButton")).toBeHidden();
+    await expect(page.locator("#notes")).toBeHidden();
+  });
+}
+
+test("ODT: page colours and lines, fields of forms, hidden sections and rare pictures", async ({ page }) => {
+  await open(page, "dressed.odt", await makeDressedOdt());
+  const frame = frameOf(page);
+  const sheet = frame.locator("section.sheet").last();
+  await expect(frame.locator("section.sheet .page-line").first()).toHaveCSS("border-top-color", "rgb(17, 34, 51)");
+  await expect(sheet).toHaveCSS("background-color", "rgb(255, 238, 221)");
+  await expect(frame.locator(".control")).toHaveText("Written");
+  await expect(frame.locator("body")).not.toContainText("Unseen");
+  const widths = () => frame.locator("img").evaluateAll((images) => images.map((image) => image.naturalWidth));
+  await expect.poll(widths).toEqual([2, 800]);
+});
+
+test("PPTX: bent words, tiled shapes and upright words in tables", async ({ page }) => {
+  await open(page, "dressed.pptx", await makeDressedPptx());
+  const slide = frameOf(page).locator(".page").first();
+  await expect(slide.locator(".bent")).toHaveText("Bent words");
+  await expect.poll(() => slide.locator("img").first().evaluate((image) => image.naturalWidth)).toBeGreaterThan(300);
+  await expect(slide.locator("pattern image")).toHaveAttribute("width", "2");
+  await expect(slide.locator("td > div")).toHaveCSS("writing-mode", "vertical-rl");
+  const box = await slide.locator("td > div p, td > div > *").first().boundingBox();
+  expect(box.height).toBeGreaterThan(box.width);
+});
+
+test("RTF: watermarks, shapes with points of their own and places by name", async ({ page }) => {
+  await open(page, "shapes.rtf", makeShapesRtf());
+  const frame = frameOf(page);
+  const shapes = frame.locator(".shape");
+  await expect(shapes).toHaveCount(3);
+  const places = await shapes.evaluateAll((list) => {
+    const sheet = document.querySelector("section.sheet").getBoundingClientRect();
+    const scale = sheet.width / 793.7;
+    return list.map((shape) => shape.getBoundingClientRect()).map((box) => [box.left - sheet.left, sheet.right - box.right, box.top - sheet.top, sheet.bottom - box.bottom].map((side) => Math.round(side / scale)));
+  });
+  expect(Math.abs(places[0][0] - places[0][1])).toBeLessThan(2);
+  expect(Math.abs(places[0][2] - places[0][3])).toBeLessThan(2);
+  expect(places[2][1]).toBe(96);
+  await expect.poll(() => shapes.first().locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(100);
+  await expect(shapes.nth(1).locator("path")).toHaveAttribute("fill", "rgb(0, 255, 0)");
 });
 
 test("the desktop app explains missing files and keeps the document on F5", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { readAbout } from "./about.js";
+import { dateOf, readAbout } from "./about.js";
 import { MAX_FILE_BYTES, detectFormat } from "./formats.js";
 import { applyLanguage, switchLanguage, t } from "./i18n.js";
 import { PagedView } from "./paged-view.js";
@@ -63,6 +63,8 @@ async function openDocument(name, read) {
     view = opened.view;
     current = { ...current, name, size, id, format: found.format, about: opened.about, read };
     showDocument(opened.outline ?? []);
+    // Reading the notes of a long document takes a moment, and nobody waits for them.
+    Promise.resolve(opened.notes).then((notes) => { if (token === openToken) showNotes(notes ?? []); }, (error) => console.warn("Notes could not be read", error));
     if (place) {
       view.setPlace(place);
       notify(t("resumed"));
@@ -104,7 +106,7 @@ async function openView(format, bytes) {
     ? await (await import("./engines/pdf.js")).openPdf(bytes, options)
     : await (await import("./engines/hwp.js")).openHwp(bytes, options);
   const [outline, about] = await Promise.all([doc.outline().catch(() => []), doc.about().catch(() => ({}))]);
-  return { view: new PagedView($("viewer"), doc, hooks), outline, about };
+  return { view: new PagedView($("viewer"), doc, hooks), outline, about, notes: doc.notes() };
 }
 
 function savePlace(place) {
@@ -141,8 +143,8 @@ function closeDocument() {
   current = null;
   problem = null;
   $("viewer").replaceChildren();
-  for (const id of ["viewer", "tools", "outline", "outlineButton", "presentButton", "rotateButton", "backButton", "problem", "welcome"]) $(id).hidden = true;
-  for (const id of ["pagesButton", "outlineButton"]) $(id).setAttribute("aria-pressed", "false");
+  for (const id of ["viewer", "tools", "outline", "outlineButton", "notes", "notesButton", "presentButton", "rotateButton", "backButton", "problem", "welcome"]) $(id).hidden = true;
+  for (const id of ["pagesButton", "outlineButton", "notesButton"]) $(id).setAttribute("aria-pressed", "false");
   $("findInput").value = "";
   $("findCount").textContent = "";
   $("fileName").textContent = "";
@@ -174,16 +176,40 @@ function showDocument(outline) {
     button.style.paddingLeft = `${8 + Math.min(entry.level, 6) * 14}px`;
     button.addEventListener("click", () => {
       view?.goTo(entry.page);
-      if (NARROW.matches) toggleOutline(false);
+      if (NARROW.matches) toggleList("outline", false);
     });
     return button;
   }));
   view.focus();
 }
 
-function toggleOutline(visible) {
-  $("outline").hidden = !visible;
-  $("outlineButton").setAttribute("aria-pressed", String(visible));
+/** What the speaker or others wrote beside the text. */
+function showNotes(notes) {
+  current.notes = notes;
+  $("notesButton").hidden = notes.length === 0;
+  $("notes").replaceChildren(...notes.map(({ kind, text, author, date, page }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    const about = document.createElement("small");
+    about.textContent = kind === "speaker" ? t("speakerNotes", { page: page + 1 }) : [author, shortDate(dateOf(date))].filter(Boolean).join(" · ");
+    button.append(about, text);
+    button.addEventListener("click", () => {
+      view?.goTo(page);
+      if (NARROW.matches) toggleList("notes", false);
+    });
+    return button;
+  }));
+}
+
+const shortDate = (date) => date?.toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+
+/** The contents and the notes share one place. */
+function toggleList(name, visible) {
+  for (const id of ["outline", "notes"]) {
+    const isShown = visible && id === name;
+    $(id).hidden = !isShown;
+    $(`${id}Button`).setAttribute("aria-pressed", String(isShown));
+  }
 }
 
 /** Books are counted in chapters. */
@@ -285,7 +311,7 @@ function showInfo() {
     : `${(current.size / 1024 / 1024).toFixed(1)} MB`;
   $("infoPages").textContent = String(current.count);
   const { title, author, modified } = current.about ?? {};
-  const facts = { infoTitle: title, infoAuthor: author, infoModified: modified?.toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" }) };
+  const facts = { infoTitle: title, infoAuthor: author, infoModified: shortDate(modified) };
   for (const [id, text] of Object.entries(facts)) {
     $(id).textContent = text ?? "";
     $(id).hidden = $(`${id}Label`).hidden = !text;
@@ -363,11 +389,13 @@ onClick("pagesButton", ({ currentTarget }) => {
   currentTarget.setAttribute("aria-pressed", String(visible));
   view.setSide(visible);
 });
-onClick("outlineButton", () => toggleOutline($("outline").hidden));
+onClick("outlineButton", () => toggleList("outline", $("outline").hidden));
+onClick("notesButton", () => toggleList("notes", $("notes").hidden));
 onClick("languageButton", () => {
   switchLanguage();
   if (!$("welcome").hidden && openOtherLanguage()) return;
   labelPages();
+  if (current?.notes) showNotes(current.notes);
   if (problem) showProblem(problem);
 });
 

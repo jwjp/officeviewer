@@ -1,6 +1,6 @@
 // Turns the slides of an OpenDocument presentation into HTML.
 import { problem } from "./flow-view.js";
-import { Converter, SHAPES, bendWords, kid, kids, make, openPackage, px } from "./opendocument.js";
+import { Converter, SHAPES, bendWords, commentOf, kid, kids, make, openPackage, plainText, px } from "./opendocument.js";
 import { runFrame } from "./runtime.js";
 import { SlideView } from "./slide-view.js";
 import { setTabs } from "./tabs.js";
@@ -38,6 +38,15 @@ class Slides extends Converter {
     }
     for (const node of kids(page)) if (SHAPES.has(node.nodeName) && !this.isEmptyPlaceholder(node)) this.addShape(node, element);
     return { element, pictures: Promise.all(this.pictures) };
+  }
+
+  /** What the speaker wrote for each slide, and the comments on it. */
+  notesOf() {
+    return this.slides.flatMap((slide, page) => {
+      const own = kids(kid(slide, "presentation:notes"), "draw:frame").filter((frame) => frame.getAttribute("presentation:class") === "notes" && !this.isEmptyPlaceholder(frame));
+      const text = own.map(plainText).join("\n").trim();
+      return [...(text ? [{ kind: "speaker", text, page }] : []), ...kids(slide, "office:annotation").map(commentOf).filter((note) => note.text).map((note) => ({ ...note, page }))];
+    });
   }
 
   sizeOf(index) {
@@ -166,10 +175,10 @@ class SlideDocument {
     const { element, pictures } = this.slides.slide(index);
     element.classList.add("measuring");
     document.body.append(element);
-    const ready = Promise.all([pictures, document.fonts.ready]).then(() => {
+    const ready = Promise.all([pictures, document.fonts.ready]).then(async () => {
       setTabs(element, 94);
       shrinkText(element);
-      bendWords(element);
+      await bendWords(element);
       element.classList.remove("measuring");
     });
     return { element, ready, dispose: () => element.remove() };
@@ -216,5 +225,5 @@ runFrame(async (bytes, root, hooks) => {
   const doc = new SlideDocument(slides);
   const view = new NamedSlideView(root, doc, hooks);
   doc.view = view;
-  return { view };
+  return { view, notes: slides.notesOf() };
 });

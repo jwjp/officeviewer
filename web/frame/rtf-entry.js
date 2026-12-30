@@ -6,7 +6,9 @@ import { formatNumber } from "./numbering.js";
 import { splitLongPages } from "./paginate.js";
 import { readRtf } from "./rtf-reader.js";
 import { runFrame } from "./runtime.js";
+import { presetOutline } from "./shape-presets.js";
 import { setTabs } from "./tabs.js";
+import { bentWords } from "./word-art.js";
 
 // The part of a line's height that fonts add on their own, on average.
 const LINE = 1.17;
@@ -23,12 +25,53 @@ const readable = (text) => text.replace(/[\uf000-\uf0ff]/g, (sign) => BULLETS[si
 const NUMBERS = { 0: "1", 1: "I", 2: "i", 3: "A", 4: "a", 10: "一", 11: "一", 18: "①", 22: "01", 24: "가", 25: "ㄱ", 33: "一", 34: "一", 35: "一", 36: "一", 37: "一", 38: "一", 39: "一" };
 const TYPES = { png: "image/png", jpeg: "image/jpeg" };
 
+// Shapes by their numbers in old files. Rectangles and ellipses are drawn as boxes.
+const NAMES = {
+  4: "diamond", 5: "triangle", 6: "rtTriangle", 7: "parallelogram", 9: "hexagon", 11: "plus", 12: "star5", 13: "rightArrow", 15: "homePlate", 32: "straightConnector1", 34: "bentConnector3",
+  55: "chevron", 56: "pentagon", 58: "star8", 66: "leftArrow", 67: "downArrow", 68: "upArrow", 109: "rect", 110: "flowChartDecision", 120: "flowChartConnector", 187: "star4",
+};
+
+/** An outline with points of its own. Segments say how many points to use, and how. */
+function freeform(props, w, h) {
+  const list = (text) => (text ?? "").split(";").slice(2);
+  const points = list(props.pVerticies).map((point) => (/\((-?\d+),(-?\d+)\)/.exec(point) ?? []).slice(1).map(Number)).filter((point) => point.length === 2);
+  const [left, top] = [Number(props.geoLeft ?? 0), Number(props.geoTop ?? 0)];
+  const [across, down] = [Number(props.geoRight ?? 21600) - left || 1, Number(props.geoBottom ?? 21600) - top || 1];
+  const at = ([x, y]) => `${(((x - left) * w) / across).toFixed(2)} ${(((y - top) * h) / down).toFixed(2)}`;
+  if (points.length < 2) return null;
+  const segments = list(props.pSegmentInfo).map(Number);
+  if (!segments.length) return { d: `M${points.map(at).join("L")}`, open: true };
+  let d = "";
+  for (const segment of segments) {
+    const [kind, count] = [segment >> 13, segment & 0x1fff];
+    if (kind === 0) for (let left = count || 1; left > 0 && points.length; left -= 1) d += `L${at(points.shift())}`;
+    else if (kind === 1) for (let left = count || 1; left > 0 && points.length > 2; left -= 1) d += `C${points.splice(0, 3).map(at).join(" ")}`;
+    else if (kind === 2 && points.length) d += `M${at(points.shift())}`;
+    else if (kind === 3) d += "Z";
+    else if (kind === 4) break;
+  }
+  return /^M/.test(d) ? { d, open: !d.includes("Z") && props.fFilled !== "1" } : null;
+}
+
+function drawOutline(d, { width, height, fill = "none", opacity = 1, stroke = "none", wide }) {
+  const make = (name, settings) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(settings)) node.setAttribute(key, value);
+    return node;
+  };
+  const svg = make("svg", { width: Math.max(1, width), height: Math.max(1, height), "aria-hidden": "true" });
+  svg.style.cssText = "position: absolute; left: 0; top: 0; overflow: visible";
+  svg.append(make("path", { d, fill, "fill-opacity": opacity, stroke, "stroke-width": Math.max(1, wide) }));
+  return svg;
+}
+
 class Drawer {
   constructor(source) {
     this.source = source;
     this.styles = new Map();
     this.counters = new Map();
     this.notes = [];
+    this.comments = [];
     this.ids = 0;
   }
 
@@ -96,6 +139,7 @@ class Drawer {
       mark.id = run.anchor;
       return mark;
     }
+    if (run.comment) return this.comment(run.comment);
     if (run.math) return this.math(run);
     if (run.shape) return this.shape(run.shape);
     if (run.picture) return this.picture(run.picture);
@@ -131,6 +175,17 @@ class Drawer {
     const align = own?.children[0]?.children.find((entry) => entry.name === "jc")?.text.trim();
     holder.innerHTML = mathToMarkup(math, { block: own ? align || "center" : null, size: `${(chars.find((char) => char.size)?.size ?? 24) / 2}pt` });
     return holder.content.firstElementChild;
+  }
+
+  comment({ author = "", date = 0, blocks }) {
+    const mark = make("span");
+    mark.id = `officeview-comment-${this.comments.length}`;
+    const text = blocks.flatMap(({ runs }) => (runs ? [runs.map((run) => (run.tab ? "\t" : run.line ? "\n" : readable(run.text ?? ""))).join("")] : [])).join("\n").trim();
+    // Minutes, hours, day, month and years since 1900 in the bits of one number.
+    const part = (from, size) => String((date >> from) & ((1 << size) - 1)).padStart(2, "0");
+    const written = date ? `${1900 + Number(part(20, 9))}-${part(16, 4)}-${part(11, 5)}T${part(6, 5)}:${part(0, 6)}` : "";
+    if (text) this.comments.push({ text, author, date: written, page: { anchor: mark.id } });
+    return mark;
   }
 
   note({ note, char }) {
@@ -425,7 +480,11 @@ class Drawer {
       element.dataset.down = place.down ?? "text";
       style.left = `${px(place.left ?? 0)}px`;
       style.top = `${px(place.top ?? 0)}px`;
-      if (place.behind) style.zIndex = "-1";
+      if (place.behind || shape.props.fBehindDocument === "1") style.zIndex = "-1";
+      // Named places: 1 is left or top, 2 the middle, 3 right or bottom.
+      const { posh, posrelh, posv, posrelv } = shape.props;
+      if (posh > 0 && posh < 4) [element.dataset.alongX, element.dataset.across] = [posh, posrelh === "1" ? "page" : "margin"];
+      if (posv > 0 && posv < 4 && posrelv < 2) [element.dataset.alongY, element.dataset.down] = [posv, posrelv === "1" ? "page" : "margin"];
     } else if (place.wrap === 1) {
       style.display = "block";
       style.marginLeft = `${Math.max(0, px(place.left ?? 0))}px`;
@@ -465,6 +524,15 @@ class Drawer {
       return element.childElementCount ? element : null;
     }
     const type = Number(props.shapeType ?? 1);
+    const turn = Number(props.rotation ?? 0) / 65536;
+    if (turn) element.style.rotate = `${turn}deg`;
+    if (props.gtextUNICODE && type >= 136 && type <= 175 && width > 0 && height > 0) {
+      const art = { lines: props.gtextUNICODE.split(/[\r\n]+/).filter(Boolean), family: `"${(props.gtextFont ?? "Arial").replace(/["\\]/g, "")}", sans-serif`, weight: props.gtextFBold === "1" ? "bold" : "normal", style: props.gtextFItalic === "1" ? "italic" : "normal" };
+      element.append(bentWords({ ...art, w: width, h: height, paths: [`M0 0L${width} 0`, `M0 ${height}L${width} ${height}`], fill: props.fFilled === "0" ? "none" : color("fillColor", 0xffffff),
+        opacity: Number(props.fillOpacity ?? 65536) / 65536, stroke: props.fLine === "0" ? undefined : color("lineColor", 0), strokeWidth: 1 }));
+      return element;
+    }
+    const outline = type ? NAMES[type] && presetOutline(NAMES[type], width, height) : freeform(props, width, height);
     // Rectangles, rounded rectangles, ellipses and text boxes; others keep only their text.
     if ([1, 2, 3, 202].includes(type)) {
       if (props.fFilled !== "0" && !props.fillBlip) element.style.backgroundColor = color("fillColor", 0xffffff);
@@ -472,12 +540,22 @@ class Drawer {
       if (type === 3) element.style.borderRadius = "50%";
       if (type === 2) element.style.borderRadius = "10px";
     } else if (type === 20) {
-      element.style.borderTop = props.fLine === "0" ? "" : `1px solid ${color("lineColor", 0)}`;
+      const [x1, x2] = props.fFlipH === "1" ? [width, 0] : [0, width];
+      const [y1, y2] = props.fFlipV === "1" ? [height, 0] : [0, height];
+      if (props.fLine !== "0") element.append(drawOutline(`M${x1} ${y1}L${x2} ${y2}`, { width, height, stroke: color("lineColor", 0), wide: Number(props.lineWidth ?? 9525) / 9525 }));
+    } else if (outline) {
+      const svg = drawOutline(outline.d, {
+        width, height, fill: props.fFilled === "0" || outline.open || props.fillBlip ? undefined : color("fillColor", 0xffffff), opacity: Number(props.fillOpacity ?? 65536) / 65536,
+        stroke: props.fLine === "0" ? undefined : color("lineColor", 0), wide: Number(props.lineWidth ?? 9525) / 9525,
+      });
+      if (props.fFlipH === "1" || props.fFlipV === "1") svg.style.scale = `${props.fFlipH === "1" ? -1 : 1} ${props.fFlipV === "1" ? -1 : 1}`;
+      element.append(svg);
     } else if (!shape.blocks) return null;
     if (shape.blocks) {
       const inset = (name, usual) => `${Number(props[name] ?? usual) / 9525}px`;
       element.style.padding = `${inset("dyTextTop", 45720)} ${inset("dxTextRight", 91440)} ${inset("dyTextBottom", 45720)} ${inset("dxTextLeft", 91440)}`;
       this.blocks(shape.blocks, element, true);
+      if (props.fFitShapeToText === "1") element.style.height = "auto";
     }
     return element;
   }
@@ -619,11 +697,14 @@ class Drawer {
 
   /** Moves a shape from its paragraph to the page when it is placed on the page. */
   position(shape, sheet, page) {
-    const { across, down } = shape.dataset;
-    if (across !== "page" && down !== "page" && down !== "margin") return;
+    const { across, down, alongX, alongY } = shape.dataset;
+    if (across !== "page" && down !== "page" && down !== "margin" && !alongX) return;
     const [box, area, spot] = [shape, sheet, shape.parentElement].map((element) => element.getBoundingClientRect());
-    const left = Number.parseFloat(shape.style.left) + (across === "page" ? 0 : px(page.left + page.gutter));
-    const top = Number.parseFloat(shape.style.top) + (down === "page" ? 0 : down === "margin" ? px(page.top) : spot.top - area.top);
+    const along = (kind, start, end, size) => (kind === "1" ? start : kind === "3" ? end - size : (start + end - size) / 2);
+    const [first, last] = across === "page" ? [0, sheet.offsetWidth] : [px(page.left + page.gutter), sheet.offsetWidth - px(page.right)];
+    const [upper, lower] = down === "page" ? [0, sheet.offsetHeight] : [px(page.top), sheet.offsetHeight - px(page.bottom)];
+    const left = alongX ? along(alongX, first, last, shape.offsetWidth) : Number.parseFloat(shape.style.left) + (across === "page" ? 0 : px(page.left + page.gutter));
+    const top = alongY ? along(alongY, upper, lower, shape.offsetHeight) : Number.parseFloat(shape.style.top) + (down === "page" ? 0 : down === "margin" ? px(page.top) : spot.top - area.top);
     if (!box.width) return;
     shape.style.left = `${left}px`;
     shape.style.top = `${top}px`;
@@ -644,5 +725,5 @@ runFrame(async (bytes, root, hooks) => {
   await settle(view.body);
   for (const edge of view.body.querySelectorAll("header, footer")) setTabs(edge, distance);
   view.start();
-  return { view, outline: view.outline((node) => (node.dataset.level === undefined ? undefined : Number(node.dataset.level))) };
+  return { view, outline: view.outline((node) => (node.dataset.level === undefined ? undefined : Number(node.dataset.level))), notes: drawer.comments };
 });

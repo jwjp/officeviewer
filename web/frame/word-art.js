@@ -82,6 +82,9 @@ const FORMS = {
   textWave4: wave(0.0625, 2, false),
 };
 
+/** The numbers a file gives for a form, by name. */
+export const settingsOf = (form) => new Map([...form?.getElementsByTagNameNS("*", "gd") ?? []].map((guide) => [guide.getAttribute("name"), Number(/^val (-?\d+)/.exec(guide.getAttribute("fmla") ?? "")?.[1])]));
+
 /** The paths of a form, or null for words that stay straight. `settings` maps names to numbers of the file. */
 export function formPaths(name, w, h, settings) {
   const read = (part) => (key, usual) => (Number.isFinite(settings.get(key)) ? settings.get(key) / part : usual);
@@ -112,12 +115,13 @@ const mix = (a, b, share) => [0, 1].map((index) => a[index] + (b[index] - a[inde
  * Words as a picture around their area. `size` is that of words along a line;
  * without it they are as large as the line is long.
  */
-export function bentWords({ lines, family, weight = "normal", style = "normal", size, w, h, paths, fill = "none", opacity = 1, stops, stroke, strokeWidth }) {
+export function bentWords({ lines, family, weight = "normal", style = "normal", size, w, h, paths, fill = "none", opacity = 1, stops, picture, stroke, strokeWidth }) {
   const canvas = document.createElement("canvas").getContext("2d");
   canvas.font = `${style} ${weight} ${SIZE}px ${family || "sans-serif"}`;
   const curves = paths.map(measure);
-  const looks = `font-family="${escape(family || "sans-serif")}" font-weight="${weight}" font-style="${style}" fill="${stops ? "url(#fill)" : escape(fill)}"${stroke ? ` stroke="${escape(stroke)}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"` : ""}`;
+  const looks = `font-family="${escape(family || "sans-serif")}" font-weight="${weight}" font-style="${style}" fill="${stops || picture ? "url(#fill)" : escape(fill)}"${stroke ? ` stroke="${escape(stroke)}" stroke-width="${strokeWidth}" vector-effect="non-scaling-stroke"` : ""}`;
   const defs = stops ? [`<linearGradient id="fill" x1="0" y1="0" x2="${stops.across ? 1 : 0}" y2="${stops.across ? 0 : 1}">${stops.list.map(([offset, color]) => `<stop offset="${offset}%" stop-color="${escape(color)}"/>`).join("")}</linearGradient>`] : [];
+  if (picture) defs.push(`<pattern id="fill" width="1" height="1" viewBox="0 0 1 1" preserveAspectRatio="none"><image href="${escape(picture)}" width="1" height="1" preserveAspectRatio="none"/></pattern>`);
   const body = [];
   let pad = 4;
   if (curves.length % 2) {
@@ -151,16 +155,24 @@ export function bentWords({ lines, family, weight = "normal", style = "normal", 
       defs.push(`<text id="words${index}" ${looks} font-size="${SIZE}">${escape(words)}</text>`);
       for (let slice = 0; slice < count; slice += 1) {
         const [from, to] = [slice / count, (slice + 1) / count];
-        const [a, b, c, d] = [edge(from, 0), edge(to, 0), edge(from, 1), edge(to, 1)];
         const wide = width / count;
-        const [ax, ay] = [0, 1].map((axis) => (b[axis] - a[axis] + d[axis] - c[axis]) / 2 / wide);
-        const [dx, dy] = [0, 1].map((axis) => (c[axis] - a[axis] + d[axis] - b[axis]) / 2 / high);
-        const middle = [0, 1].map((axis) => (a[axis] + b[axis] + c[axis] + d[axis]) / 4);
-        const [mx, my] = [width * from + wide / 2, top + high / 2];
-        // The slices overlap a little, so that no gaps show. The first and last hold what sticks out.
-        const [left, right] = [slice ? width * from - wide * 0.2 : -SIZE, slice < count - 1 ? width * to + wide * 0.2 : width + SIZE];
-        defs.push(`<clipPath id="slice${index}-${slice}"><rect x="${round(left)}" y="${round(top - SIZE)}" width="${round(right - left)}" height="${round(high + 2 * SIZE)}"/></clipPath>`);
-        body.push(`<g transform="matrix(${[ax, ay, dx, dy, middle[0] - ax * mx - dx * my, middle[1] - ay * mx - dy * my].map((value) => value.toFixed(5)).join(" ")})" clip-path="url(#slice${index}-${slice})"><use href="#words${index}"/></g>`);
+        // Where the top and the bottom run apart, one straight piece would show steps.
+        const [p, q, r, s] = [edge(from, 0), edge(to, 0), edge(from, 1), edge(to, 1)];
+        const rows = Math.min(16, Math.max(1, Math.ceil(Math.hypot(q[0] - p[0] - s[0] + r[0], q[1] - p[1] - s[1] + r[1]) / 0.3)));
+        const tall = high / rows;
+        for (let row = 0; row < rows; row += 1) {
+          const [a, b, c, d] = [edge(from, row / rows), edge(to, row / rows), edge(from, (row + 1) / rows), edge(to, (row + 1) / rows)];
+          const [ax, ay] = [0, 1].map((axis) => (b[axis] - a[axis] + d[axis] - c[axis]) / 2 / wide);
+          const [dx, dy] = [0, 1].map((axis) => (c[axis] - a[axis] + d[axis] - b[axis]) / 2 / tall);
+          const middle = [0, 1].map((axis) => (a[axis] + b[axis] + c[axis] + d[axis]) / 4);
+          const [mx, my] = [width * from + wide / 2, top + tall * (row + 0.5)];
+          // The pieces overlap a little, so that no gaps show. The outer ones hold what sticks out.
+          const [left, right] = [slice ? width * from - wide * 0.2 : -SIZE, slice < count - 1 ? width * to + wide * 0.2 : width + SIZE];
+          const [upper, lower] = [row ? top + tall * (row - 0.2) : top - SIZE, row < rows - 1 ? top + tall * (row + 1.2) : top + high + SIZE];
+          const id = `slice${index}-${slice}-${row}`;
+          defs.push(`<clipPath id="${id}"><rect x="${round(left)}" y="${round(upper)}" width="${round(right - left)}" height="${round(lower - upper)}"/></clipPath>`);
+          body.push(`<g transform="matrix(${[ax, ay, dx, dy, middle[0] - ax * mx - dx * my, middle[1] - ay * mx - dy * my].map((value) => value.toFixed(5)).join(" ")})" clip-path="url(#${id})"><use href="#words${index}"/></g>`);
+        }
       }
     });
     pad = Math.max(pad, h * 0.1);
@@ -173,16 +185,37 @@ export function bentWords({ lines, family, weight = "normal", style = "normal", 
   return image;
 }
 
-/** Bends the text of an element that is in the page. Its own letters stay, unseen. */
-export function bendText(element, { isFitted, w, h, fill, ...look }) {
+/** A picture of the page as text, since a picture inside a picture cannot have an address. */
+export async function pictureData(url) {
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    // Letters do not need more.
+    const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight));
+    [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight].map((side) => Math.max(1, Math.round(side * scale)));
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Bends the text of an element that is in the page. Its own letters stay, unseen.
+ * `run` has the look of the letters, which is otherwise that of the first ones.
+ */
+export function bendText(element, { isFitted, w, h, fill, lines, run, ...look }) {
   delete element.dataset.bend;
-  const lines = [...element.querySelectorAll("p")].map((paragraph) => paragraph.textContent.trim()).filter(Boolean);
+  lines ??= [...element.querySelectorAll("p")].map((paragraph) => paragraph.textContent.trim()).filter(Boolean);
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   while (walker.nextNode() && !walker.currentNode.data.trim());
-  const first = walker.currentNode.parentElement;
-  if (!lines.length || !first || !(w > 0 && h > 0)) return;
+  const first = run ?? walker.currentNode.parentElement;
+  if (!lines.length || !first || !(w > 0 && h > 0)) return null;
   const { fontFamily, fontWeight, fontStyle, fontSize, color } = getComputedStyle(first);
   const image = bentWords({ lines, family: fontFamily, weight: fontWeight, style: fontStyle, size: isFitted ? undefined : Number.parseFloat(fontSize), w, h, fill: fill ?? color, ...look });
   element.classList.add("bent");
   element.before(image);
+  return image;
 }
