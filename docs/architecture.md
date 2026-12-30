@@ -51,6 +51,8 @@ Search (`find.js`) drops white space because PDF and HWP split lines into many r
 
 The page never handles paths. `lib.rs` keeps the files the user chose and gives the page a number for each; `read_document` accepts only those numbers. Updates are downloaded and verified in `lib.rs` as well; the page only learns the version.
 
+An update closes every window, and each window is a process of its own. Each keeps a file in `open/` with the path of its document, which Windows deletes when the process ends. Before the installer starts, these are gathered in `reopen.json`, and the new version, started with `--reopen`, opens them again. The page hands dropped files to WebView2 to learn where they are; without that they could not be opened again.
+
 ## Limits and decisions
 
 - **Passwords:** `formats.js` recognizes protected Office and OpenDocument files, and `engines/unlock.js` opens them in a worker (`web/unlock/`) before the format is looked at again. The password and the opened document stay in memory. Not supported: rights management, RC4, and the Blowfish encryption of OpenOffice before 2010.

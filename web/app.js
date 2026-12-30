@@ -92,7 +92,7 @@ async function openView(format, bytes) {
       clearTimeout(placeTimer);
       placeTimer = setTimeout(() => { if (view) savePlace(view.place()); }, 300);
     },
-    onDrop: openFile,
+    onDrop: openDropped,
     onPageError: ({ page }) => notify(t("pageFailed", { page: page + 1 })),
   };
   if (FRAMED.includes(format)) {
@@ -135,6 +135,18 @@ const openPath = ({ id, name }) => openDocument(name, async () => {
     throw ["missing", "tooLarge"].includes(error) ? new Problem(error) : error;
   }
 });
+
+// The desktop app can find out where a dropped file is, which it needs to list it and to open it
+// again after an update.
+let dropped = null;
+function openDropped(file) {
+  const shell = invoke && window.chrome?.webview;
+  if (!shell?.postMessageWithAdditionalObjects) return openFile(file);
+  dropped = file;
+  // Only text gets past the handler that Tauri has for these messages.
+  shell.postMessageWithAdditionalObjects("drop", [file]);
+}
+window.addEventListener("shelldrop", ({ detail }) => (detail ? openPath(detail) : openFile(dropped)));
 
 function closeDocument() {
   clearTimeout(placeTimer);
@@ -436,7 +448,7 @@ document.addEventListener("drop", (event) => {
   event.preventDefault();
   document.body.classList.remove("dragging");
   const file = event.dataTransfer?.files?.[0];
-  if (file) openFile(file);
+  if (file) openDropped(file);
 });
 document.addEventListener("keydown", (event) => {
   // Loading the page again would lose the document. In a browser that is up to the reader.
