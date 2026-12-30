@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12 - 2026-12-30
+
+- Windows app: after the computer lost power, updates no longer open the documents of that time as well.
+
 ## 0.1.11 - 2026-12-30
 
 - Windows app: the documents that were open, in every window, are opened again after an update. This works for updates installed from this version on.

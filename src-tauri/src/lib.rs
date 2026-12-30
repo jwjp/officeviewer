@@ -1,18 +1,17 @@
+mod reopen;
+
 use std::{
-    fs::File,
-    io::{Seek, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
+use reopen::{OpenDocuments, REOPEN};
 use serde::Serialize;
 use tauri::{ipc::Response, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const MAX_FILE_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_RECENT: usize = 8;
-/// The installer passes this on to the new version.
-const REOPEN: &str = "--reopen";
 const EXTENSIONS: &[&str] = &[
     "pdf", "hwp", "hwpx", "docx", "docm", "dotx", "pptx", "pptm", "ppsx", "potx", "odt", "ott",
     "rtf", "odp", "otp", "epub",
@@ -23,7 +22,6 @@ const EXTENSIONS: &[&str] = &[
 struct Allowed(Mutex<Vec<PathBuf>>);
 struct Startup(Mutex<Option<usize>>);
 struct RecentStore(Option<PathBuf>);
-struct OpenDocuments(Option<PathBuf>, Mutex<Option<File>>);
 struct ReadyUpdate(Mutex<Option<(Update, Vec<u8>)>>);
 
 #[derive(Serialize)]
@@ -109,66 +107,6 @@ fn remember(store: &Path, path: &Path) -> std::io::Result<()> {
     std::fs::rename(draft, store)
 }
 
-/// An update closes every window, and each is a process of its own. So each
-/// keeps a file that names its document, which Windows deletes when the
-/// process ends in whatever way.
-impl OpenDocuments {
-    fn set(&self, path: &Path) -> std::io::Result<()> {
-        let Some(folder) = &self.0 else {
-            return Ok(());
-        };
-        let mut slot = self.1.lock().unwrap_or_else(|error| error.into_inner());
-        if slot.is_none() {
-            std::fs::create_dir_all(folder)?;
-            let mut options = File::options();
-            options.write(true).create(true).truncate(true);
-            #[cfg(windows)]
-            std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0400_0000); // FILE_FLAG_DELETE_ON_CLOSE
-            *slot = Some(options.open(folder.join(format!("{}.json", std::process::id())))?);
-        }
-        if let Some(file) = slot.as_mut() {
-            file.set_len(0)?;
-            file.rewind()?;
-            file.write_all(&serde_json::to_vec(path)?)?;
-        }
-        Ok(())
-    }
-
-    fn list(&self) -> Vec<PathBuf> {
-        let read = |path: PathBuf| serde_json::from_slice(&std::fs::read(path).ok()?).ok();
-        let files = self.0.as_ref().and_then(|folder| folder.read_dir().ok());
-        files
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| read(entry.ok()?.path()))
-            .collect()
-    }
-
-    fn reopen_list(&self) -> Option<PathBuf> {
-        Some(self.0.as_ref()?.with_file_name("reopen.json"))
-    }
-
-    fn keep_for_update(&self) -> std::io::Result<()> {
-        match self.reopen_list() {
-            Some(store) => std::fs::write(store, serde_json::to_vec(&self.list())?),
-            None => Ok(()),
-        }
-    }
-
-    /// What was open before the update. It is asked for once.
-    fn take_after_update(&self) -> Vec<PathBuf> {
-        let Some(store) = self.reopen_list() else {
-            return Vec::new();
-        };
-        let paths = std::fs::read(&store)
-            .ok()
-            .and_then(|text| serde_json::from_slice::<Vec<PathBuf>>(&text).ok())
-            .unwrap_or_default();
-        let _ = std::fs::remove_file(store);
-        paths.into_iter().filter(|path| path.is_file()).collect()
-    }
-}
-
 /// The page has its own words for "missing" and "tooLarge".
 fn read_limited(path: &Path) -> Result<Vec<u8>, String> {
     let explain = |error: std::io::Error| match error.kind() {
@@ -210,7 +148,7 @@ fn read_document(
     id: usize,
     allowed: State<'_, Allowed>,
     recent: State<'_, RecentStore>,
-    open: State<'_, OpenDocuments>,
+    open: State<'_, OpenDocuments<PathBuf>>,
 ) -> Result<Response, String> {
     let path = allowed.get(id).ok_or("That file was not chosen")?;
     let _ = open.set(&path);
@@ -284,7 +222,7 @@ async fn prepare_update(app: tauri::AppHandle) -> Result<Option<String>, String>
 #[tauri::command]
 fn install_update(
     ready: State<'_, ReadyUpdate>,
-    open: State<'_, OpenDocuments>,
+    open: State<'_, OpenDocuments<PathBuf>>,
 ) -> Result<(), String> {
     let ready = ready.0.lock().map_err(|error| error.to_string())?;
     let (update, bytes) = ready.as_ref().ok_or("No update has been downloaded")?;
@@ -292,26 +230,9 @@ fn install_update(
     let _ = open.keep_for_update();
     // This only returns when the installer could not be started.
     update.install(bytes).map_err(|error| {
-        open.take_after_update();
+        open.forget_update();
         error.to_string()
     })
-}
-
-/// Opens what was open before the update: one document here, the others in
-/// windows of their own.
-fn reopen(app: &tauri::App) {
-    let paths = app.state::<OpenDocuments>().take_after_update();
-    let Some((first, others)) = paths.split_first() else {
-        return;
-    };
-    let id = app.state::<Allowed>().add(first.clone());
-    let startup = app.state::<Startup>();
-    *startup.0.lock().unwrap_or_else(|error| error.into_inner()) = Some(id);
-    if let Ok(program) = std::env::current_exe() {
-        for path in others {
-            let _ = std::process::Command::new(&program).arg(path).spawn();
-        }
-    }
 }
 
 /// A page sees what is in a dropped file but not where it is, so it hands the
@@ -369,14 +290,14 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let store = app.path().app_config_dir().ok();
-            app.manage(OpenDocuments(
-                store.as_ref().map(|folder| folder.join("open")),
-                Mutex::new(None),
-            ));
-            app.manage(RecentStore(store.map(|folder| folder.join("recent.json"))));
-            if std::env::args_os().any(|arg| arg == REOPEN) {
-                reopen(app);
+            let open = OpenDocuments::new(store.clone());
+            if let Some(path) = open.after_update(|path: &PathBuf| path.is_file()) {
+                let id = app.state::<Allowed>().add(path);
+                let startup = app.state::<Startup>();
+                *startup.0.lock().unwrap_or_else(|error| error.into_inner()) = Some(id);
             }
+            app.manage(open);
+            app.manage(RecentStore(store.map(|folder| folder.join("recent.json"))));
             #[cfg(windows)]
             for window in app.webview_windows().values() {
                 listen_for_drops(window)?;
@@ -464,35 +385,6 @@ mod tests {
         file.set_len(3).unwrap();
         assert_eq!(read_limited(&path), Ok(vec![0; 3]));
         std::fs::remove_file(&path).unwrap();
-    }
-
-    #[test]
-    fn open_documents_are_opened_once_after_an_update() {
-        let folder = std::env::temp_dir().join(format!("officeview-open-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let [first, second] = ["첫 문서.pdf", "b.pdf"].map(|name| folder.join(name));
-        std::fs::write(&second, "x").unwrap();
-        let open = || OpenDocuments(Some(folder.join("open")), Mutex::new(None));
-        let window = open();
-        window.set(&first).unwrap();
-        assert_eq!(open().list(), vec![first.clone()]);
-        window.set(&second).unwrap();
-        // Another window, whose file is gone by the time of the update.
-        std::fs::write(
-            folder.join("open/other.json"),
-            serde_json::to_vec(&first).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(open().list().len(), 2);
-        window.keep_for_update().unwrap();
-        #[cfg(windows)]
-        {
-            drop(window);
-            assert_eq!(open().list(), vec![first]);
-        }
-        assert_eq!(open().take_after_update(), vec![second]);
-        assert!(open().take_after_update().is_empty());
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
