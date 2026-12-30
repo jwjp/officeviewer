@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11 - 2026-12-30
+
+- Windows app: the documents that were open, in every window, are opened again after an update. This works for updates installed from this version on.
+- Windows app: dropped files are listed in the recent documents.
+
 ## 0.1.10 - 2026-12-30
 
 - **Notes** lists comments (DOCX, PPTX, ODT, ODP, RTF, HWP, PDF) and speaker notes (PPTX, ODP), and leads to their place.

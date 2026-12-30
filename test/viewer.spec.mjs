@@ -889,6 +889,20 @@ test("the desktop app explains missing files and keeps the document on F5", asyn
   await expect(frameOf(page).locator(".page.shown")).toContainText("Opening");
   await page.evaluate(() => document.exitFullscreen());
 
+  // Dropped files are opened by their place, when they have one.
+  for (const [id, name] of [[2, "a.pdf"], [null, "dropped.pdf"]]) {
+    await page.goto("/");
+    await page.evaluate(({ id, bytes }) => {
+      const answer = () => dispatchEvent(new CustomEvent("shelldrop", { detail: id && { id, name: "a.pdf", folder: "" } }));
+      Object.defineProperty(window, "chrome", { value: { webview: { postMessageWithAdditionalObjects: answer } } });
+      const files = new DataTransfer();
+      files.items.add(new File([new Uint8Array(bytes)], "dropped.pdf"));
+      document.dispatchEvent(new DragEvent("drop", { dataTransfer: files, cancelable: true }));
+    }, { id, bytes: [...pdf] });
+    await expect(page.locator("#pageCount")).toHaveText("/ 2");
+    await expect(page.locator("#fileName")).toHaveText(name);
+  }
+
   await page.goto("/");
   await page.click("#clearRecentButton");
   await expect(page.locator("#recent")).toBeHidden();
