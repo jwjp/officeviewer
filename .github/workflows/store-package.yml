@@ -1,0 +1,41 @@
+name: Store package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/store-package.yml
+      - packaging/**
+      - scripts/build-msix.ps1
+      - scripts/check-msix.ps1
+      - src-tauri/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx tauri build --no-bundle
+      - name: Pack for the Store and for the check
+        shell: pwsh
+        run: |
+          ./scripts/build-msix.ps1 -Executable src-tauri/target/release/officeview.exe -OutputDirectory store
+          ./scripts/build-msix.ps1 -Executable src-tauri/target/release/officeview.exe -OutputDirectory trial -Trial
+      - name: Install, open a document and remove
+        shell: pwsh
+        run: ./scripts/check-msix.ps1 -Package (Get-Item trial/*.msix).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-package
+          path: store/*.msix
+          if-no-files-found: error
