@@ -6,31 +6,30 @@ if (-not $env:CI) { throw 'Run this in CI. Installing an unsigned package needs 
 
 Add-Type @'
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IApplicationActivationManager {
-    int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string app, [MarshalAs(UnmanagedType.LPWStr)] string arguments, int options, out uint process);
-    int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string app, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint process);
-}
-
 public static class Shell {
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid kind, out IntPtr item);
-    [DllImport("shell32.dll", PreserveSig = false)]
-    static extern void SHCreateShellItemArrayFromShellItem(IntPtr item, ref Guid kind, out IntPtr items);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Request {
+        public int Size, Mask;
+        public IntPtr Window;
+        public string Verb, File, Parameters, Directory;
+        public int Show;
+        public IntPtr Instance, List;
+        public string Class;
+        public IntPtr Key;
+        public int HotKey;
+        public IntPtr Icon, Process;
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool ShellExecuteExW(ref Request request);
 
-    public static uint Open(string app, string path) {
-        var itemKind = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
-        var arrayKind = new Guid("b63ea76d-1f85-456f-a19c-48159efa858b");
-        IntPtr item, items;
-        SHCreateItemFromParsingName(path, IntPtr.Zero, ref itemKind, out item);
-        SHCreateShellItemArrayFromShellItem(item, ref arrayKind, out items);
-        var type = Type.GetTypeFromCLSID(new Guid("45ba127d-10a8-46ea-8ab7-56ea9078943c"));
-        var manager = (IApplicationActivationManager)Activator.CreateInstance(type);
-        uint process;
-        Marshal.ThrowExceptionForHR(manager.ActivateForFile(app, items, "open", out process));
-        return process;
+    // "Open with" in Explorer: a file and the document type of the chosen app.
+    public static void OpenWith(string type, string path) {
+        var request = new Request { Mask = 0x101, File = path, Class = type, Show = 1 }; // SEE_MASK_CLASSNAME, SEE_MASK_NOASYNC
+        request.Size = Marshal.SizeOf(request);
+        if (!ShellExecuteExW(ref request)) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 }
 '@
@@ -40,7 +39,12 @@ Set-Content $document '{\rtf1 Opened from the package}' -Encoding ascii
 Add-AppxPackage $Package -AllowUnsigned
 $installed = Get-AppxPackage Officeview.Trial
 try {
-    $id = [Shell]::Open("$($installed.PackageFamilyName)!Officeview", $document)
+    $type = (Get-Item 'HKCU:\Software\Classes\.rtf\OpenWithProgids').GetValueNames() | Where-Object {
+        $app = Get-Item "HKCU:\Software\Classes\$_\Application" -ErrorAction SilentlyContinue
+        $app -and $app.GetValue('AppUserModelID') -eq "$($installed.PackageFamilyName)!Officeview"
+    }
+    if (-not $type) { throw 'The document types were not registered.' }
+    [Shell]::OpenWith($type, $document)
     # The app adds a document to this list only after the page asked for it.
     $data = Join-Path $env:LOCALAPPDATA "Packages\$($installed.PackageFamilyName)"
     $recent = $null
@@ -50,8 +54,9 @@ try {
     }
     if (-not $recent) { throw 'The document was not opened, or the list is outside the package.' }
     if ((Get-Content $recent.FullName -Raw | ConvertFrom-Json) -notcontains $document) { throw 'Another document was opened.' }
-    if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { throw 'The app closed right after starting.' }
-    Stop-Process -Id $id
+    $running = Get-Process officeview -ErrorAction SilentlyContinue | Where-Object Path -like "$($installed.InstallLocation)\*"
+    if (-not $running) { throw 'The app closed right after starting.' }
+    $running | Stop-Process
 } finally {
     Remove-AppxPackage $installed.PackageFullName
 }
