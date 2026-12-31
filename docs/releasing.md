@@ -16,7 +16,7 @@ To build a signed installer locally, set `TAURI_SIGNING_PRIVATE_KEY` to the path
 
 ## The Microsoft Store package
 
-The **Store package** workflow builds an MSIX package, and installs a trial copy of it to see that it opens a document. Upload the file of the `store-package` artifact in Partner Center, which checks and signs it. It is not signed before, so it cannot be installed directly.
+The **Store package** workflow builds an MSIX package, and installs a trial copy of it to see that it opens a document. Upload the file of the `store-package` artifact in Partner Center with the texts of [store-listing.md](store-listing.md). Partner Center checks and signs it. It is not signed before, so it cannot be installed directly.
 
 - `Name` and `Publisher` in `packaging/windows/AppxManifest.xml` must be the ones shown in Partner Center under **Product identity**.
 - The version is that of the app with 1 added to the first number: the Store does not accept 0.
