@@ -1,4 +1,4 @@
-"""Generate the installer icons to match web/icon.svg. Requires Pillow."""
+"""Generate the installer and Store icons to match web/icon.svg. Requires Pillow."""
 
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -20,3 +20,11 @@ icon = image.resize((512, 512), Image.Resampling.LANCZOS)
 for pixels, name in [(32, "32x32.png"), (128, "128x128.png"), (256, "128x128@2x.png")]:
     icon.resize((pixels, pixels), Image.Resampling.LANCZOS).save(output / name)
 icon.save(output / "icon.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
+
+# "unplated" keeps Windows from drawing a coloured square behind the icon.
+store = output.parents[1] / "packaging" / "windows" / "Assets"
+store.mkdir(parents=True, exist_ok=True)
+sizes = {"StoreLogo": 50, "Square44x44Logo": 44, "Square150x150Logo": 150}
+sizes |= {f"Square44x44Logo.targetsize-{n}_altform-unplated": n for n in (16, 24, 32, 48, 256)}
+for name, pixels in sizes.items():
+    icon.resize((pixels, pixels), Image.Resampling.LANCZOS).save(store / f"{name}.png")

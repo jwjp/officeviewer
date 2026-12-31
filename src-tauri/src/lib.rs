@@ -197,10 +197,33 @@ fn open_link(url: String) -> Result<(), String> {
     Err("Opening links is only available in the Windows app".into())
 }
 
+/// Whether the app was installed from the Microsoft Store, which updates it.
+#[cfg(windows)]
+fn packaged() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentPackageFullName(length: *mut u32, name: *mut u16) -> i32;
+    }
+    const APPMODEL_ERROR_NO_PACKAGE: i32 = 15700;
+    let mut length = 0;
+    // Without room for the name, it only says whether there is one.
+    unsafe {
+        GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) != APPMODEL_ERROR_NO_PACKAGE
+    }
+}
+
+#[cfg(not(windows))]
+fn packaged() -> bool {
+    false
+}
+
 /// Downloads a newer version, if there is one. The updater checks its
 /// signature before the bytes are returned.
 #[tauri::command]
 async fn prepare_update(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    if packaged() {
+        return Ok(None);
+    }
     let updater = app
         .updater_builder()
         .installer_arg(REOPEN)
@@ -336,6 +359,11 @@ mod tests {
         for name in ["a.exe", "pdf", "a.pdf.lnk", "a.doc", "a.", ""] {
             assert!(!supported_file(Path::new(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn an_app_without_a_package_updates_itself() {
+        assert!(!packaged());
     }
 
     #[test]

@@ -28,4 +28,5 @@ test("versions and file types agree everywhere", async () => {
   assert.deepEqual(list(page, /\.(\w+)/g), expected);
   assert.deepEqual(list(hooks, /OFFICEVIEW_REGISTER "(\w+)"/g), expected);
   assert.deepEqual(list(hooks, /OFFICEVIEW_UNREGISTER "(\w+)"/g), expected);
+  assert.deepEqual(list(await read("packaging/windows/AppxManifest.xml"), /<uap:FileType>\.(\w+)</g), expected);
 });
